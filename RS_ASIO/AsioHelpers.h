@@ -10,8 +10,9 @@ namespace AsioHelpers
 		std::string   Name;
 		std::string   Description;
 		std::string   DllPath;
+		bool          Is64Bit = false;
 	};
 
-	std::vector<DriverInfo> FindDrivers();
-	AsioSharedHost* CreateAsioHost(const DriverInfo& driverInfo);
+	std::vector<DriverInfo> FindDrivers(bool include64Bit = true);
+	AsioSharedHost* CreateAsioHost(const DriverInfo& driverInfo, const std::wstring& bridge64Path = L"");
 }

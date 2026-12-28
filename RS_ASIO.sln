@@ -7,6 +7,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "avrt", "avrt\avrt.vcxproj",
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RS_ASIO", "RS_ASIO\RS_ASIO.vcxproj", "{4339185F-E3EA-4FE0-BBD7-67D4FE3FBF3E}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "bridge64", "bridge64\bridge64.vcxproj", "{7E6B2F4A-9D1C-4A8B-B3E5-1F8C6D4A2E90}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RS_ASIO_Setup", "installer\RS_ASIO_Setup.vcxproj", "{A4D81C3E-6B2F-4F90-8E12-7C3B5D9E1A44}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x86 = Debug|x86
@@ -21,6 +25,14 @@ Global
 		{4339185F-E3EA-4FE0-BBD7-67D4FE3FBF3E}.Debug|x86.Build.0 = Debug|Win32
 		{4339185F-E3EA-4FE0-BBD7-67D4FE3FBF3E}.Release|x86.ActiveCfg = Release|Win32
 		{4339185F-E3EA-4FE0-BBD7-67D4FE3FBF3E}.Release|x86.Build.0 = Release|Win32
+		{7E6B2F4A-9D1C-4A8B-B3E5-1F8C6D4A2E90}.Debug|x86.ActiveCfg = Debug|x64
+		{7E6B2F4A-9D1C-4A8B-B3E5-1F8C6D4A2E90}.Debug|x86.Build.0 = Debug|x64
+		{7E6B2F4A-9D1C-4A8B-B3E5-1F8C6D4A2E90}.Release|x86.ActiveCfg = Release|x64
+		{7E6B2F4A-9D1C-4A8B-B3E5-1F8C6D4A2E90}.Release|x86.Build.0 = Release|x64
+		{A4D81C3E-6B2F-4F90-8E12-7C3B5D9E1A44}.Debug|x86.ActiveCfg = Debug|Win32
+		{A4D81C3E-6B2F-4F90-8E12-7C3B5D9E1A44}.Debug|x86.Build.0 = Debug|Win32
+		{A4D81C3E-6B2F-4F90-8E12-7C3B5D9E1A44}.Release|x86.ActiveCfg = Release|Win32
+		{A4D81C3E-6B2F-4F90-8E12-7C3B5D9E1A44}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

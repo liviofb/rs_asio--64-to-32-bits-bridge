@@ -3,20 +3,22 @@
 #include <cmath>
 
 #include "AsioSharedHost.h"
+#include "Bridge64AsioDriver.h"
 
 #define TEST_OUTPUT_NOISE 0
 #define TEST_INPUT_NOISE 0
 
 typedef HRESULT(STDAPICALLTYPE * fnPtrDllGetClassObject)(REFCLSID rClsID, REFIID riid, void **pv);
 
-AsioSharedHost::AsioSharedHost(const CLSID& clsid, const std::string& asioDllPath)
+AsioSharedHost::AsioSharedHost(const CLSID& clsid, const std::string& asioDllPath, bool useBridge64, const std::wstring& bridge64Path)
 	: m_Trampoline_bufferSwitch(*this, &AsioSharedHost::AsioCalback_bufferSwitch)
 	, m_Trampoline_sampleRateDidChange(*this, &AsioSharedHost::AsioCalback_sampleRateDidChange)
 	, m_Trampoline_asioMessage(*this, &AsioSharedHost::AsioCalback_asioMessage)
 	, m_Trampoline_bufferSwitchTimeInfo(*this, &AsioSharedHost::AsioCalback_bufferSwitchTimeInfo)
 	, m_AsioDllPath(asioDllPath)
+	, m_UseBridge64(useBridge64)
 {
-	rslog::info_ts() << "Creating AsioSharedHost - dll: " << m_AsioDllPath << std::endl;
+	rslog::info_ts() << "Creating AsioSharedHost - dll: " << m_AsioDllPath << (m_UseBridge64 ? " [bridge64 x64]" : "") << std::endl;
 
 	m_AsioCallbacks.bufferSwitch = m_Trampoline_bufferSwitch.GetFuncPtr();
 	m_AsioCallbacks.sampleRateDidChange = m_Trampoline_sampleRateDidChange.GetFuncPtr();
@@ -25,60 +27,87 @@ AsioSharedHost::AsioSharedHost(const CLSID& clsid, const std::string& asioDllPat
 
 	memset(&m_CurrentWaveFormat, 0, sizeof(m_CurrentWaveFormat));
 
-	m_Module = LoadLibraryA(asioDllPath.c_str());
-	if (m_Module)
+	if (m_UseBridge64)
 	{
-		fnPtrDllGetClassObject fn = (fnPtrDllGetClassObject)GetProcAddress(m_Module, "DllGetClassObject");
-
-		if (!fn)
+		Bridge64AsioDriver* bridgeDriver = new Bridge64AsioDriver(clsid, asioDllPath, bridge64Path);
+		if (bridgeDriver->IsConnected())
 		{
-			rslog::error_ts() << "Failed to GetProcAddress for DllGetClassObject() in ASIO driver "
-				<< m_AsioDllPath << std::endl << "\tBad ASIO driver?" << std::endl;
-				
-			return;
-		}
-
-		IClassFactory* pClassFactory = nullptr;
-
-		HRESULT hr = fn(clsid, __uuidof(IClassFactory), (void**)&pClassFactory);
-		if (SUCCEEDED(hr) && pClassFactory)
-		{
-			hr = pClassFactory->CreateInstance(nullptr, clsid, (void**)&m_Driver);
-			pClassFactory->Release();
-
-			if (SUCCEEDED(hr))
+			HMODULE hModule = GetModuleHandle(nullptr);
+			if (bridgeDriver->init((void*)hModule) == ASIOFalse)
 			{
-				HMODULE hModule = GetModuleHandle(nullptr);
-				if (m_Driver->init((void*)hModule) == ASIOFalse)
-				{
-					DisplayCurrentError();
-					m_Driver->Release();
-					m_Driver = nullptr;
-				}
+				char err[128] = {};
+				bridgeDriver->getErrorMessage(err);
+				rslog::error_ts() << "Bridge64 ASIO driver init() failed: " << err << std::endl;
+				bridgeDriver->Release();
 			}
 			else
 			{
-				rslog::error_ts() << "Failed to create instance of ASIO driver " << clsid << " "
-					<< m_AsioDllPath << std::endl << "\tBad ASIO driver?" << std::endl;
-				return;
+				m_Driver = bridgeDriver;
 			}
 		}
 		else
 		{
-			rslog::error_ts() << "Failed to get class factory " << clsid << " from ASIO driver "
-				<< m_AsioDllPath << std::endl << "\tBad ASIO driver?" << std::endl;
-			return;
+			rslog::error_ts() << "Failed to connect to bridge64.exe for 64-bit ASIO driver " << m_AsioDllPath << std::endl;
+			bridgeDriver->Release();
 		}
-		
-		std::string pathLowercase = asioDllPath;
-		std::transform(pathLowercase.begin(), pathLowercase.end(), pathLowercase.begin(),
-			[](unsigned char c) { return std::tolower(c); } 
-		);
-
-		m_AsioDllIsAsio4all = (pathLowercase.find("asio4all.dll") != std::string::npos);
-		if (m_AsioDllIsAsio4all)
+	}
+	else
+	{
+		m_Module = LoadLibraryA(asioDllPath.c_str());
+		if (m_Module)
 		{
-			rslog::info_ts() << "  info: asio4all detected" << std::endl;
+			fnPtrDllGetClassObject fn = (fnPtrDllGetClassObject)GetProcAddress(m_Module, "DllGetClassObject");
+
+			if (!fn)
+			{
+				rslog::error_ts() << "Failed to GetProcAddress for DllGetClassObject() in ASIO driver "
+					<< m_AsioDllPath << std::endl << "\tBad ASIO driver?" << std::endl;
+					
+				return;
+			}
+
+			IClassFactory* pClassFactory = nullptr;
+
+			HRESULT hr = fn(clsid, __uuidof(IClassFactory), (void**)&pClassFactory);
+			if (SUCCEEDED(hr) && pClassFactory)
+			{
+				hr = pClassFactory->CreateInstance(nullptr, clsid, (void**)&m_Driver);
+				pClassFactory->Release();
+
+				if (SUCCEEDED(hr))
+				{
+					HMODULE hModule = GetModuleHandle(nullptr);
+					if (m_Driver->init((void*)hModule) == ASIOFalse)
+					{
+						DisplayCurrentError();
+						m_Driver->Release();
+						m_Driver = nullptr;
+					}
+				}
+				else
+				{
+					rslog::error_ts() << "Failed to create instance of ASIO driver " << clsid << " "
+						<< m_AsioDllPath << std::endl << "\tBad ASIO driver?" << std::endl;
+					return;
+				}
+			}
+			else
+			{
+				rslog::error_ts() << "Failed to get class factory " << clsid << " from ASIO driver "
+					<< m_AsioDllPath << std::endl << "\tBad ASIO driver?" << std::endl;
+				return;
+			}
+			
+			std::string pathLowercase = asioDllPath;
+			std::transform(pathLowercase.begin(), pathLowercase.end(), pathLowercase.begin(),
+				[](unsigned char c) { return std::tolower(c); } 
+			);
+
+			m_AsioDllIsAsio4all = (pathLowercase.find("asio4all.dll") != std::string::npos);
+			if (m_AsioDllIsAsio4all)
+			{
+				rslog::info_ts() << "  info: asio4all detected" << std::endl;
+			}
 		}
 	}
 

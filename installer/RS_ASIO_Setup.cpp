@@ -1,0 +1,1103 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <commctrl.h>
+#include <shobjidl.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+
+namespace
+{
+	// Control IDs
+	enum ControlId : int
+	{
+		IDC_TAB = 100,
+
+		// Tab 0: Instalacao
+		IDC_EDIT_GAMEPATH = 201,
+		IDC_BTN_BROWSE = 202,
+		IDC_BTN_AUTODETECT = 203,
+		IDC_LBL_GAMESTATUS = 204,
+		IDC_EDIT_FILESSTATUS = 205,
+		IDC_BTN_INSTALL = 206,
+		IDC_BTN_UNINSTALL = 207,
+		IDC_BTN_OPENFOLDER = 208,
+		IDC_BTN_OPENLOG = 209,
+		IDC_BTN_PROBE = 210,
+
+		// Tab 1: Configuracao RS_ASIO.ini
+		IDC_CHK_ENABLEASIO = 301,
+		IDC_CHK_WASAPIOUT = 302,
+		IDC_CHK_WASAPIIN = 303,
+		IDC_CHK_RATE441 = 304,
+		IDC_CMB_BUFMODE = 305,
+		IDC_EDIT_CUSTOMBUF = 306,
+		IDC_CMB_RESAMPLE = 307,
+		IDC_CHK_BRIDGE64 = 308,
+		IDC_CHK_FORCEBRIDGE64 = 309,
+		IDC_EDIT_BRIDGEPATH = 310,
+		IDC_CMB_OUTDRIVER = 311,
+		IDC_EDIT_OUTCH = 312,
+		IDC_EDIT_OUTVOL = 313,
+		IDC_CMB_IN0DRIVER = 314,
+		IDC_EDIT_IN0CH = 315,
+		IDC_CMB_IN1DRIVER = 316,
+		IDC_EDIT_IN1CH = 317,
+		IDC_BTN_LOADINI = 318,
+		IDC_BTN_SAVEINI = 319,
+		IDC_BTN_REFRESHDRV = 320,
+	};
+
+	struct IniData
+	{
+		bool enableWasapiOutputs = false;
+		bool enableWasapiInputs = false;
+		bool enableAsio = true;
+		bool gameSampleRate44100 = false;
+
+		std::wstring bufferSizeMode = L"custom";
+		std::wstring customBufferSize = L"64";
+		std::wstring resamplingMode = L"Auto";
+		bool enableBridge64 = true;
+		bool forceBridge64 = false;
+		std::wstring bridge64Path;
+
+		std::wstring outDriver;
+		std::wstring outBaseChannel = L"0";
+		std::wstring outMasterVol = L"100";
+
+		std::wstring in0Driver;
+		std::wstring in0Channel = L"0";
+
+		std::wstring in1Driver;
+		std::wstring in1Channel = L"1";
+	};
+
+	HFONT g_hFont = nullptr;
+	HFONT g_hFontBold = nullptr;
+	HWND g_hMainWnd = nullptr;
+	HWND g_hTab = nullptr;
+	HWND g_hPageInstall = nullptr;
+	HWND g_hPageConfig = nullptr;
+
+	// Tab 0 controls
+	HWND g_hEditGamePath = nullptr;
+	HWND g_hLblGameStatus = nullptr;
+	HWND g_hEditFilesStatus = nullptr;
+
+	// Tab 1 controls
+	HWND g_hChkEnableAsio = nullptr;
+	HWND g_hChkWasapiOut = nullptr;
+	HWND g_hChkWasapiIn = nullptr;
+	HWND g_hChkRate441 = nullptr;
+	HWND g_hCmbBufMode = nullptr;
+	HWND g_hEditCustomBuf = nullptr;
+	HWND g_hCmbResample = nullptr;
+	HWND g_hChkBridge64 = nullptr;
+	HWND g_hChkForceBridge64 = nullptr;
+	HWND g_hEditBridgePath = nullptr;
+	HWND g_hCmbOutDriver = nullptr;
+	HWND g_hEditOutCh = nullptr;
+	HWND g_hEditOutVol = nullptr;
+	HWND g_hCmbIn0Driver = nullptr;
+	HWND g_hEditIn0Ch = nullptr;
+	HWND g_hCmbIn1Driver = nullptr;
+	HWND g_hEditIn1Ch = nullptr;
+
+	std::wstring TrimW(const std::wstring& s)
+	{
+		size_t start = s.find_first_not_of(L" \t\r\n");
+		if (start == std::wstring::npos) return {};
+		size_t end = s.find_last_not_of(L" \t\r\n");
+		return s.substr(start, end - start + 1);
+	}
+
+	std::string TrimA(const std::string& s)
+	{
+		size_t start = s.find_first_not_of(" \t\r\n");
+		if (start == std::string::npos) return {};
+		size_t end = s.find_last_not_of(" \t\r\n");
+		return s.substr(start, end - start + 1);
+	}
+
+	std::string ToLowerA(std::string s)
+	{
+		std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return s;
+	}
+
+	std::wstring AnsiToWide(const std::string& s)
+	{
+		if (s.empty()) return {};
+		int len = MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, nullptr, 0);
+		if (len <= 1) return {};
+		std::wstring out(len - 1, L'\0');
+		MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, &out[0], len);
+		return out;
+	}
+
+	std::string WideToAnsi(const std::wstring& s)
+	{
+		if (s.empty()) return {};
+		int len = WideCharToMultiByte(CP_ACP, 0, s.c_str(), -1, nullptr, 0, nullptr, nullptr);
+		if (len <= 1) return {};
+		std::string out(len - 1, '\0');
+		WideCharToMultiByte(CP_ACP, 0, s.c_str(), -1, &out[0], len, nullptr, nullptr);
+		return out;
+	}
+
+	bool FileExistsW(const std::wstring& path)
+	{
+		DWORD a = GetFileAttributesW(path.c_str());
+		return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) == 0;
+	}
+
+	bool DirExistsW(const std::wstring& path)
+	{
+		DWORD a = GetFileAttributesW(path.c_str());
+		return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+	}
+
+	std::wstring EnsureTrailingSlash(std::wstring path)
+	{
+		path = TrimW(path);
+		if (!path.empty() && path.back() != L'\\' && path.back() != L'/')
+			path.push_back(L'\\');
+		return path;
+	}
+
+	std::wstring GetExeDir()
+	{
+		wchar_t buf[MAX_PATH] = {};
+		GetModuleFileNameW(nullptr, buf, MAX_PATH);
+		std::wstring dir = buf;
+		size_t pos = dir.find_last_of(L"\\/");
+		if (pos != std::wstring::npos)
+			dir.resize(pos + 1);
+		return dir;
+	}
+
+	std::wstring FindSourceFile(const std::wstring& fileName, bool is64Bit)
+	{
+		const std::wstring exeDir = GetExeDir();
+		std::vector<std::wstring> candidates;
+		// 1. Same directory as RS_ASIO_Setup.exe (portable / release zip layout)
+		candidates.push_back(exeDir + fileName);
+		// 2. Repo bin/ layouts relative to exeDir (e.g. bin\Win32\Release\ or bin\x64\Release\)
+		if (is64Bit)
+		{
+			candidates.push_back(exeDir + L"..\\..\\x64\\Release\\" + fileName);
+			candidates.push_back(exeDir + L"..\\..\\x64\\Debug\\" + fileName);
+			candidates.push_back(exeDir + L"bin\\x64\\Release\\" + fileName);
+		}
+		else
+		{
+			candidates.push_back(exeDir + L"..\\..\\Win32\\Release\\" + fileName);
+			candidates.push_back(exeDir + L"..\\..\\Win32\\Debug\\" + fileName);
+			candidates.push_back(exeDir + L"bin\\Win32\\Release\\" + fileName);
+		}
+		candidates.push_back(exeDir + L"dist\\" + fileName);
+		candidates.push_back(exeDir + L"..\\..\\..\\dist\\" + fileName);
+
+		for (const auto& c : candidates)
+		{
+			if (FileExistsW(c))
+				return c;
+		}
+		return {};
+	}
+
+	std::wstring GetWindowTextWStr(HWND hWnd)
+	{
+		int len = GetWindowTextLengthW(hWnd);
+		if (len <= 0) return {};
+		std::wstring s(len, L'\0');
+		GetWindowTextW(hWnd, &s[0], len + 1);
+		return s;
+	}
+
+	std::wstring AutoDetectRocksmithFolder()
+	{
+		const std::vector<std::wstring> candidates = {
+			L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Rocksmith2014",
+			L"C:\\Program Files\\Steam\\steamapps\\common\\Rocksmith2014",
+			L"D:\\SteamLibrary\\steamapps\\common\\Rocksmith2014",
+			L"E:\\SteamLibrary\\steamapps\\common\\Rocksmith2014",
+			L"F:\\SteamLibrary\\steamapps\\common\\Rocksmith2014",
+			L"D:\\Games\\Rocksmith2014",
+			L"C:\\Games\\Rocksmith2014",
+		};
+		for (const auto& dir : candidates)
+		{
+			if (FileExistsW(EnsureTrailingSlash(dir) + L"Rocksmith2014.exe"))
+				return dir;
+		}
+		return {};
+	}
+
+	std::vector<std::wstring> EnumerateAllAsioDriverNames()
+	{
+		std::set<std::wstring> names;
+		const REGSAM flags[2] = { KEY_READ | KEY_WOW64_32KEY, KEY_READ | KEY_WOW64_64KEY };
+		for (REGSAM f : flags)
+		{
+			HKEY hKey = nullptr;
+			if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO", 0, f, &hKey) == ERROR_SUCCESS)
+			{
+				wchar_t subName[260] = {};
+				for (DWORD i = 0; ; ++i)
+				{
+					DWORD len = _countof(subName);
+					if (RegEnumKeyExW(hKey, i, subName, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+						break;
+					names.insert(subName);
+				}
+				RegCloseKey(hKey);
+			}
+		}
+		return std::vector<std::wstring>(names.begin(), names.end());
+	}
+
+	bool ParseBoolA(const std::string& val, bool fallback)
+	{
+		std::string l = ToLowerA(TrimA(val));
+		if (l == "1" || l == "true" || l == "yes") return true;
+		if (l == "0" || l == "false" || l == "no") return false;
+		return fallback;
+	}
+
+	bool LoadIniFile(const std::wstring& path, IniData& out)
+	{
+		std::ifstream f(path);
+		if (!f.is_open())
+			return false;
+
+		out = IniData{};
+		std::string section;
+		std::string line;
+		while (std::getline(f, line))
+		{
+			line = TrimA(line);
+			if (line.empty() || line[0] == ';' || line[0] == '#')
+				continue;
+			if (line.front() == '[' && line.back() == ']')
+			{
+				section = ToLowerA(line.substr(1, line.size() - 2));
+				continue;
+			}
+			size_t eq = line.find('=');
+			if (eq == std::string::npos)
+				continue;
+			std::string key = ToLowerA(TrimA(line.substr(0, eq)));
+			std::string val = TrimA(line.substr(eq + 1));
+
+			if (section == "config")
+			{
+				if (key == "enablewasapioutputs") out.enableWasapiOutputs = ParseBoolA(val, out.enableWasapiOutputs);
+				else if (key == "enablewasapiinputs") out.enableWasapiInputs = ParseBoolA(val, out.enableWasapiInputs);
+				else if (key == "enableasio") out.enableAsio = ParseBoolA(val, out.enableAsio);
+				else if (key == "gamesamplerate44100") out.gameSampleRate44100 = ParseBoolA(val, out.gameSampleRate44100);
+			}
+			else if (section == "asio")
+			{
+				if (key == "buffersizemode" && !val.empty()) out.bufferSizeMode = AnsiToWide(val);
+				else if (key == "custombuffersize") out.customBufferSize = AnsiToWide(val);
+				else if (key == "resamplingmode" && !val.empty()) out.resamplingMode = AnsiToWide(val);
+				else if (key == "enablebridge64") out.enableBridge64 = ParseBoolA(val, out.enableBridge64);
+				else if (key == "forcebridge64") out.forceBridge64 = ParseBoolA(val, out.forceBridge64);
+				else if (key == "bridge64path") out.bridge64Path = AnsiToWide(val);
+			}
+			else if (section == "asio.output")
+			{
+				if (key == "driver") out.outDriver = AnsiToWide(val);
+				else if (key == "basechannel" && !val.empty()) out.outBaseChannel = AnsiToWide(val);
+				else if (key == "softwaremastervolumepercent" && !val.empty()) out.outMasterVol = AnsiToWide(val);
+			}
+			else if (section == "asio.input.0")
+			{
+				if (key == "driver") out.in0Driver = AnsiToWide(val);
+				else if (key == "channel" && !val.empty()) out.in0Channel = AnsiToWide(val);
+			}
+			else if (section == "asio.input.1")
+			{
+				if (key == "driver") out.in1Driver = AnsiToWide(val);
+				else if (key == "channel" && !val.empty()) out.in1Channel = AnsiToWide(val);
+			}
+		}
+		return true;
+	}
+
+	bool SaveIniFile(const std::wstring& path, const IniData& data)
+	{
+		std::ofstream f(path, std::ios::out | std::ios::trunc);
+		if (!f.is_open())
+			return false;
+
+		f << "[Config]\n"
+		  << "EnableWasapiOutputs=" << (data.enableWasapiOutputs ? "1" : "0") << "\n"
+		  << "EnableWasapiInputs=" << (data.enableWasapiInputs ? "1" : "0") << "\n"
+		  << "EnableAsio=" << (data.enableAsio ? "1" : "0") << "\n"
+		  << "GameSampleRate44100=" << (data.gameSampleRate44100 ? "true" : "false") << "\n\n"
+
+		  << "[Asio]\n"
+		  << "BufferSizeMode=" << WideToAnsi(data.bufferSizeMode.empty() ? L"driver" : data.bufferSizeMode) << "\n"
+		  << "CustomBufferSize=" << WideToAnsi(data.customBufferSize) << "\n"
+		  << "ResamplingMode=" << WideToAnsi(data.resamplingMode.empty() ? L"Auto" : data.resamplingMode) << "\n"
+		  << "EnableBridge64=" << (data.enableBridge64 ? "1" : "0") << "\n"
+		  << "ForceBridge64=" << (data.forceBridge64 ? "1" : "0") << "\n"
+		  << "Bridge64Path=" << WideToAnsi(data.bridge64Path) << "\n\n"
+
+		  << "[Asio.Output]\n"
+		  << "Driver=" << WideToAnsi(data.outDriver) << "\n"
+		  << "BaseChannel=" << WideToAnsi(data.outBaseChannel.empty() ? L"0" : data.outBaseChannel) << "\n"
+		  << "AltBaseChannel=\n"
+		  << "EnableSoftwareEndpointVolumeControl=1\n"
+		  << "EnableSoftwareMasterVolumeControl=1\n"
+		  << "SoftwareMasterVolumePercent=" << WideToAnsi(data.outMasterVol.empty() ? L"100" : data.outMasterVol) << "\n"
+		  << "EnableRefCountHack=\n\n"
+
+		  << "[Asio.Input.0]\n"
+		  << "Driver=" << WideToAnsi(data.in0Driver) << "\n"
+		  << "Channel=" << WideToAnsi(data.in0Channel.empty() ? L"0" : data.in0Channel) << "\n"
+		  << "EnableSoftwareEndpointVolumeControl=1\n"
+		  << "EnableSoftwareMasterVolumeControl=1\n"
+		  << "SoftwareMasterVolumePercent=100\n"
+		  << "EnableRefCountHack=\n\n"
+
+		  << "[Asio.Input.1]\n"
+		  << "Driver=" << WideToAnsi(data.in1Driver) << "\n"
+		  << "Channel=" << WideToAnsi(data.in1Channel.empty() ? L"1" : data.in1Channel) << "\n"
+		  << "EnableSoftwareEndpointVolumeControl=1\n"
+		  << "EnableSoftwareMasterVolumeControl=1\n"
+		  << "SoftwareMasterVolumePercent=100\n"
+		  << "EnableRefCountHack=\n\n"
+
+		  << "[Asio.Input.Mic]\n"
+		  << "Driver=\n"
+		  << "Channel=1\n"
+		  << "EnableSoftwareEndpointVolumeControl=1\n"
+		  << "EnableSoftwareMasterVolumeControl=1\n"
+		  << "SoftwareMasterVolumePercent=100\n"
+		  << "EnableRefCountHack=\n";
+
+		return f.good();
+	}
+
+	void ApplyIniToControls(const IniData& d)
+	{
+		SendMessageW(g_hChkEnableAsio, BM_SETCHECK, d.enableAsio ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hChkWasapiOut, BM_SETCHECK, d.enableWasapiOutputs ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hChkWasapiIn, BM_SETCHECK, d.enableWasapiInputs ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hChkRate441, BM_SETCHECK, d.gameSampleRate44100 ? BST_CHECKED : BST_UNCHECKED, 0);
+
+		int bufIdx = 0;
+		std::string bm = ToLowerA(WideToAnsi(d.bufferSizeMode));
+		if (bm == "host") bufIdx = 1;
+		else if (bm == "custom") bufIdx = 2;
+		SendMessageW(g_hCmbBufMode, CB_SETCURSEL, bufIdx, 0);
+		SetWindowTextW(g_hEditCustomBuf, d.customBufferSize.c_str());
+
+		int rsIdx = 0;
+		std::string rm = ToLowerA(WideToAnsi(d.resamplingMode));
+		if (rm == "disabled" || rm == "0" || rm == "false") rsIdx = 1;
+		else if (rm == "always") rsIdx = 2;
+		SendMessageW(g_hCmbResample, CB_SETCURSEL, rsIdx, 0);
+
+		SendMessageW(g_hChkBridge64, BM_SETCHECK, d.enableBridge64 ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hChkForceBridge64, BM_SETCHECK, d.forceBridge64 ? BST_CHECKED : BST_UNCHECKED, 0);
+		SetWindowTextW(g_hEditBridgePath, d.bridge64Path.c_str());
+
+		SetWindowTextW(g_hCmbOutDriver, d.outDriver.c_str());
+		SetWindowTextW(g_hEditOutCh, d.outBaseChannel.c_str());
+		SetWindowTextW(g_hEditOutVol, d.outMasterVol.c_str());
+
+		SetWindowTextW(g_hCmbIn0Driver, d.in0Driver.c_str());
+		SetWindowTextW(g_hEditIn0Ch, d.in0Channel.c_str());
+
+		SetWindowTextW(g_hCmbIn1Driver, d.in1Driver.c_str());
+		SetWindowTextW(g_hEditIn1Ch, d.in1Channel.c_str());
+	}
+
+	IniData ReadIniFromControls()
+	{
+		IniData d;
+		d.enableAsio = (SendMessageW(g_hChkEnableAsio, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.enableWasapiOutputs = (SendMessageW(g_hChkWasapiOut, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.enableWasapiInputs = (SendMessageW(g_hChkWasapiIn, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.gameSampleRate44100 = (SendMessageW(g_hChkRate441, BM_GETCHECK, 0, 0) == BST_CHECKED);
+
+		d.bufferSizeMode = TrimW(GetWindowTextWStr(g_hCmbBufMode));
+		d.customBufferSize = TrimW(GetWindowTextWStr(g_hEditCustomBuf));
+		d.resamplingMode = TrimW(GetWindowTextWStr(g_hCmbResample));
+
+		d.enableBridge64 = (SendMessageW(g_hChkBridge64, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.forceBridge64 = (SendMessageW(g_hChkForceBridge64, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.bridge64Path = TrimW(GetWindowTextWStr(g_hEditBridgePath));
+
+		d.outDriver = TrimW(GetWindowTextWStr(g_hCmbOutDriver));
+		d.outBaseChannel = TrimW(GetWindowTextWStr(g_hEditOutCh));
+		d.outMasterVol = TrimW(GetWindowTextWStr(g_hEditOutVol));
+
+		d.in0Driver = TrimW(GetWindowTextWStr(g_hCmbIn0Driver));
+		d.in0Channel = TrimW(GetWindowTextWStr(g_hEditIn0Ch));
+
+		d.in1Driver = TrimW(GetWindowTextWStr(g_hCmbIn1Driver));
+		d.in1Channel = TrimW(GetWindowTextWStr(g_hEditIn1Ch));
+		return d;
+	}
+
+	void PopulateDriverCombos()
+	{
+		auto drivers = EnumerateAllAsioDriverNames();
+		HWND combos[3] = { g_hCmbOutDriver, g_hCmbIn0Driver, g_hCmbIn1Driver };
+		for (HWND h : combos)
+		{
+			std::wstring cur = GetWindowTextWStr(h);
+			SendMessageW(h, CB_RESETCONTENT, 0, 0);
+			SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L""));
+			for (const auto& name : drivers)
+			{
+				SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+			}
+			SetWindowTextW(h, cur.c_str());
+		}
+	}
+
+	void RefreshInstallStatus()
+	{
+		std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+		std::wostringstream ss;
+
+		if (gameDir.empty() || !DirExistsW(gameDir))
+		{
+			SetWindowTextW(g_hLblGameStatus, L"Selecione uma pasta válida do Rocksmith 2014.");
+		}
+		else
+		{
+			std::wstring slashDir = EnsureTrailingSlash(gameDir);
+			bool hasGameExe = FileExistsW(slashDir + L"Rocksmith2014.exe");
+			SetWindowTextW(g_hLblGameStatus, hasGameExe
+				? L"OK: Rocksmith2014.exe encontrado nesta pasta."
+				: L"Aviso: Rocksmith2014.exe não encontrado nesta pasta (verifique o caminho).");
+
+			ss << L"Arquivos na pasta do jogo:\r\n";
+			ss << L"  avrt.dll      : " << (FileExistsW(slashDir + L"avrt.dll") ? L"Instalado" : L"Não instalado") << L"\r\n";
+			ss << L"  RS_ASIO.dll   : " << (FileExistsW(slashDir + L"RS_ASIO.dll") ? L"Instalado" : L"Não instalado") << L"\r\n";
+			ss << L"  bridge64.exe  : " << (FileExistsW(slashDir + L"bridge64.exe") ? L"Instalado" : L"Não instalado") << L"\r\n";
+			ss << L"  RS_ASIO.ini   : " << (FileExistsW(slashDir + L"RS_ASIO.ini") ? L"Presente" : L"Não encontrado") << L"\r\n\r\n";
+		}
+
+		ss << L"Arquivos de origem encontrados pelo instalador:\r\n";
+		std::wstring srcAvrt = FindSourceFile(L"avrt.dll", false);
+		std::wstring srcRsAsio = FindSourceFile(L"RS_ASIO.dll", false);
+		std::wstring srcBridge = FindSourceFile(L"bridge64.exe", true);
+		ss << L"  avrt.dll      : " << (srcAvrt.empty() ? L"NÃO ENCONTRADO" : srcAvrt) << L"\r\n";
+		ss << L"  RS_ASIO.dll   : " << (srcRsAsio.empty() ? L"NÃO ENCONTRADO" : srcRsAsio) << L"\r\n";
+		ss << L"  bridge64.exe  : " << (srcBridge.empty() ? L"NÃO ENCONTRADO" : srcBridge) << L"\r\n";
+
+		SetWindowTextW(g_hEditFilesStatus, ss.str().c_str());
+	}
+
+	void LoadIniFromSelectedGameDir(bool showFeedback)
+	{
+		std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+		if (gameDir.empty() || !DirExistsW(gameDir))
+		{
+			if (showFeedback)
+				MessageBoxW(g_hMainWnd, L"Selecione primeiro a pasta do jogo na aba Instalação.", L"RS_ASIO Setup", MB_ICONWARNING);
+			return;
+		}
+		std::wstring iniPath = EnsureTrailingSlash(gameDir) + L"RS_ASIO.ini";
+		IniData data;
+		if (LoadIniFile(iniPath, data))
+		{
+			ApplyIniToControls(data);
+			if (showFeedback)
+				MessageBoxW(g_hMainWnd, L"RS_ASIO.ini carregado com sucesso.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+		}
+		else if (showFeedback)
+		{
+			MessageBoxW(g_hMainWnd, L"RS_ASIO.ini ainda não existe nesta pasta. Use Salvar para criar um novo.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+		}
+	}
+
+	std::wstring BrowseForFolder(HWND hOwner)
+	{
+		std::wstring result;
+		IFileOpenDialog* pDialog = nullptr;
+		if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pDialog))))
+		{
+			DWORD opts = 0;
+			pDialog->GetOptions(&opts);
+			pDialog->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+			pDialog->SetTitle(L"Selecione a pasta do Rocksmith 2014");
+
+			if (SUCCEEDED(pDialog->Show(hOwner)))
+			{
+				IShellItem* pItem = nullptr;
+				if (SUCCEEDED(pDialog->GetResult(&pItem)))
+				{
+					PWSTR pszPath = nullptr;
+					if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath)))
+					{
+						result = pszPath;
+						CoTaskMemFree(pszPath);
+					}
+					pItem->Release();
+				}
+			}
+			pDialog->Release();
+		}
+		return result;
+	}
+
+	void DoInstallFiles()
+	{
+		std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+		if (gameDir.empty() || !DirExistsW(gameDir))
+		{
+			MessageBoxW(g_hMainWnd, L"Selecione uma pasta de destino válida antes de instalar.", L"RS_ASIO Setup", MB_ICONWARNING);
+			return;
+		}
+
+		std::wstring srcAvrt = FindSourceFile(L"avrt.dll", false);
+		std::wstring srcRsAsio = FindSourceFile(L"RS_ASIO.dll", false);
+		std::wstring srcBridge = FindSourceFile(L"bridge64.exe", true);
+
+		if (srcAvrt.empty() || srcRsAsio.empty() || srcBridge.empty())
+		{
+			MessageBoxW(g_hMainWnd,
+				L"Não foi possível encontrar todos os arquivos de origem (avrt.dll, RS_ASIO.dll, bridge64.exe).\n"
+				L"Compile a solução RS_ASIO.sln ou coloque os arquivos na mesma pasta do RS_ASIO_Setup.exe.",
+				L"RS_ASIO Setup", MB_ICONERROR);
+			return;
+		}
+
+		std::wstring dstDir = EnsureTrailingSlash(gameDir);
+		auto copyOne = [&](const std::wstring& src, const std::wstring& name) -> bool
+		{
+			if (!CopyFileW(src.c_str(), (dstDir + name).c_str(), FALSE))
+			{
+				std::wstring msg = L"Falha ao copiar " + name + L" (erro " + std::to_wstring(GetLastError()) + L").\nVerifique se o Rocksmith 2014 está fechado ou execute como Administrador.";
+				MessageBoxW(g_hMainWnd, msg.c_str(), L"RS_ASIO Setup", MB_ICONERROR);
+				return false;
+			}
+			return true;
+		};
+
+		if (!copyOne(srcAvrt, L"avrt.dll")) return;
+		if (!copyOne(srcRsAsio, L"RS_ASIO.dll")) return;
+		if (!copyOne(srcBridge, L"bridge64.exe")) return;
+
+		std::wstring iniDst = dstDir + L"RS_ASIO.ini";
+		if (!FileExistsW(iniDst))
+		{
+			IniData d = ReadIniFromControls();
+			SaveIniFile(iniDst, d);
+		}
+
+		RefreshInstallStatus();
+		LoadIniFromSelectedGameDir(false);
+		MessageBoxW(g_hMainWnd,
+			L"Arquivos instalados com sucesso!\n\nAgora você pode ajustar o driver e o buffer na aba 'Configuração RS_ASIO.ini'.",
+			L"RS_ASIO Setup", MB_ICONINFORMATION);
+	}
+
+	void DoUninstallFiles()
+	{
+		std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+		if (gameDir.empty() || !DirExistsW(gameDir))
+			return;
+
+		if (MessageBoxW(g_hMainWnd,
+			L"Deseja remover avrt.dll, RS_ASIO.dll e bridge64.exe da pasta do jogo?\n(Seu RS_ASIO.ini será preservado.)",
+			L"Confirmar desinstalação", MB_YESNO | MB_ICONQUESTION) != IDYES)
+		{
+			return;
+		}
+
+		std::wstring dstDir = EnsureTrailingSlash(gameDir);
+		DeleteFileW((dstDir + L"avrt.dll").c_str());
+		DeleteFileW((dstDir + L"RS_ASIO.dll").c_str());
+		DeleteFileW((dstDir + L"bridge64.exe").c_str());
+		RefreshInstallStatus();
+		MessageBoxW(g_hMainWnd, L"Arquivos removidos.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+	}
+
+	void DoProbeSelectedDriver()
+	{
+		std::wstring bridgeExe = FindSourceFile(L"bridge64.exe", true);
+		if (bridgeExe.empty())
+		{
+			std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+			if (!gameDir.empty())
+			{
+				std::wstring candidate = EnsureTrailingSlash(gameDir) + L"bridge64.exe";
+				if (FileExistsW(candidate)) bridgeExe = candidate;
+			}
+		}
+		if (bridgeExe.empty())
+		{
+			MessageBoxW(g_hMainWnd, L"bridge64.exe não encontrado.", L"Testar Driver 64-bit", MB_ICONERROR);
+			return;
+		}
+
+		std::wstring drv = TrimW(GetWindowTextWStr(g_hCmbOutDriver));
+		std::wstring cmd = drv.empty()
+			? (L"\"" + bridgeExe + L"\" --list")
+			: (L"\"" + bridgeExe + L"\" --probe \"" + drv + L"\"");
+
+		SECURITY_ATTRIBUTES sa{};
+		sa.nLength = sizeof(sa);
+		sa.bInheritHandle = TRUE;
+		HANDLE hRead = nullptr, hWrite = nullptr;
+		if (!CreatePipe(&hRead, &hWrite, &sa, 0))
+			return;
+		SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+
+		STARTUPINFOW si{};
+		si.cb = sizeof(si);
+		si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+		si.wShowWindow = SW_HIDE;
+		si.hStdOutput = hWrite;
+		si.hStdError = hWrite;
+
+		PROCESS_INFORMATION pi{};
+		std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+		cmdBuf.push_back(L'\0');
+
+		std::string output;
+		if (CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+		{
+			CloseHandle(hWrite);
+			hWrite = nullptr;
+
+			char buf[512];
+			DWORD read = 0;
+			while (ReadFile(hRead, buf, sizeof(buf) - 1, &read, nullptr) && read > 0)
+			{
+				buf[read] = '\0';
+				output += buf;
+			}
+			WaitForSingleObject(pi.hProcess, 3000);
+			CloseHandle(pi.hProcess);
+			CloseHandle(pi.hThread);
+		}
+		if (hWrite) CloseHandle(hWrite);
+		CloseHandle(hRead);
+
+		std::wstring wOut = AnsiToWide(output);
+		if (wOut.empty()) wOut = L"(Nenhuma saída recebida do bridge64.exe)";
+		MessageBoxW(g_hMainWnd, wOut.c_str(), L"Resultado do teste (bridge64.exe)", MB_ICONINFORMATION);
+	}
+
+	void SetFontRecursive(HWND hWnd, HFONT hFont)
+	{
+		SendMessageW(hWnd, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
+		EnumChildWindows(hWnd, [](HWND hChild, LPARAM lParam) -> BOOL
+		{
+			SendMessageW(hChild, WM_SETFONT, static_cast<WPARAM>(lParam), TRUE);
+			return TRUE;
+		}, reinterpret_cast<LPARAM>(hFont));
+	}
+
+	void CreateInstallPageControls(HWND hParent)
+	{
+		CreateWindowW(L"STATIC", L"Pasta do Rocksmith 2014 (onde fica Rocksmith2014.exe):",
+			WS_CHILD | WS_VISIBLE, 14, 14, 460, 20, hParent, nullptr, nullptr, nullptr);
+
+		g_hEditGamePath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+			WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 14, 38, 390, 26, hParent, reinterpret_cast<HMENU>(IDC_EDIT_GAMEPATH), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Procurar...",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 412, 37, 92, 28, hParent, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Auto-detectar",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 510, 37, 96, 28, hParent, reinterpret_cast<HMENU>(IDC_BTN_AUTODETECT), nullptr, nullptr);
+
+		g_hLblGameStatus = CreateWindowW(L"STATIC", L"",
+			WS_CHILD | WS_VISIBLE, 14, 72, 590, 20, hParent, reinterpret_cast<HMENU>(IDC_LBL_GAMESTATUS), nullptr, nullptr);
+
+		g_hEditFilesStatus = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+			WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | WS_VSCROLL,
+			14, 100, 592, 195, hParent, reinterpret_cast<HMENU>(IDC_EDIT_FILESSTATUS), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Instalar / Atualizar Arquivos",
+			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 14, 310, 200, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_INSTALL), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Remover Arquivos",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 224, 310, 135, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_UNINSTALL), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Abrir Pasta",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 369, 310, 110, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_OPENFOLDER), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Ver Log",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 489, 310, 117, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_OPENLOG), nullptr, nullptr);
+
+		CreateWindowW(L"BUTTON", L"Testar driver 64-bit (bridge64 --probe)",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 354, 270, 30, hParent, reinterpret_cast<HMENU>(IDC_BTN_PROBE), nullptr, nullptr);
+	}
+
+	void CreateConfigPageControls(HWND hParent)
+	{
+		// Section: Geral
+		CreateWindowW(L"BUTTON", L"Geral ([Config])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+			12, 8, 596, 56, hParent, nullptr, nullptr, nullptr);
+
+		g_hChkEnableAsio = CreateWindowW(L"BUTTON", L"EnableAsio", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+			24, 30, 105, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_ENABLEASIO), nullptr, nullptr);
+		g_hChkWasapiOut = CreateWindowW(L"BUTTON", L"WASAPI Output", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+			138, 30, 125, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_WASAPIOUT), nullptr, nullptr);
+		g_hChkWasapiIn = CreateWindowW(L"BUTTON", L"WASAPI Input", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+			272, 30, 120, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_WASAPIIN), nullptr, nullptr);
+		g_hChkRate441 = CreateWindowW(L"BUTTON", L"GameSampleRate 44.1 kHz", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+			400, 30, 195, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_RATE441), nullptr, nullptr);
+
+		// Section: ASIO & Bridge64
+		CreateWindowW(L"BUTTON", L"ASIO e Ponte 64 bits ([Asio])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+			12, 72, 596, 116, hParent, nullptr, nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"BufferSizeMode:", WS_CHILD | WS_VISIBLE, 24, 96, 105, 20, hParent, nullptr, nullptr, nullptr);
+		g_hCmbBufMode = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+			130, 93, 95, 120, hParent, reinterpret_cast<HMENU>(IDC_CMB_BUFMODE), nullptr, nullptr);
+		SendMessageW(g_hCmbBufMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"driver"));
+		SendMessageW(g_hCmbBufMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"host"));
+		SendMessageW(g_hCmbBufMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"custom"));
+
+		CreateWindowW(L"STATIC", L"CustomBuffer:", WS_CHILD | WS_VISIBLE, 240, 96, 92, 20, hParent, nullptr, nullptr, nullptr);
+		g_hEditCustomBuf = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"64", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			334, 93, 60, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_CUSTOMBUF), nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"Resampling:", WS_CHILD | WS_VISIBLE, 408, 96, 80, 20, hParent, nullptr, nullptr, nullptr);
+		g_hCmbResample = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+			492, 93, 102, 120, hParent, reinterpret_cast<HMENU>(IDC_CMB_RESAMPLE), nullptr, nullptr);
+		SendMessageW(g_hCmbResample, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Auto"));
+		SendMessageW(g_hCmbResample, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Disabled"));
+		SendMessageW(g_hCmbResample, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Always"));
+
+		g_hChkBridge64 = CreateWindowW(L"BUTTON", L"EnableBridge64 (fallback automático p/ driver 64-bit)",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 126, 330, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_BRIDGE64), nullptr, nullptr);
+		g_hChkForceBridge64 = CreateWindowW(L"BUTTON", L"ForceBridge64 (forçar x64)",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 370, 126, 220, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_FORCEBRIDGE64), nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"Bridge64Path (opcional):", WS_CHILD | WS_VISIBLE, 24, 156, 150, 20, hParent, nullptr, nullptr, nullptr);
+		g_hEditBridgePath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+			178, 153, 416, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_BRIDGEPATH), nullptr, nullptr);
+
+		// Section: Drivers & Canais
+		CreateWindowW(L"BUTTON", L"Drivers e Canais ([Asio.Output] / [Asio.Input.*])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+			12, 196, 596, 134, hParent, nullptr, nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"Saída (Output):", WS_CHILD | WS_VISIBLE, 24, 222, 100, 20, hParent, nullptr, nullptr, nullptr);
+		g_hCmbOutDriver = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL,
+			128, 219, 250, 160, hParent, reinterpret_cast<HMENU>(IDC_CMB_OUTDRIVER), nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"BaseCh:", WS_CHILD | WS_VISIBLE, 388, 222, 52, 20, hParent, nullptr, nullptr, nullptr);
+		g_hEditOutCh = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"0", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			442, 219, 42, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_OUTCH), nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Vol%:", WS_CHILD | WS_VISIBLE, 494, 222, 38, 20, hParent, nullptr, nullptr, nullptr);
+		g_hEditOutVol = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"100", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			536, 219, 58, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_OUTVOL), nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"Entrada 0 (Guit):", WS_CHILD | WS_VISIBLE, 24, 256, 100, 20, hParent, nullptr, nullptr, nullptr);
+		g_hCmbIn0Driver = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL,
+			128, 253, 250, 160, hParent, reinterpret_cast<HMENU>(IDC_CMB_IN0DRIVER), nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Channel:", WS_CHILD | WS_VISIBLE, 388, 256, 56, 20, hParent, nullptr, nullptr, nullptr);
+		g_hEditIn0Ch = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"0", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			446, 253, 42, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_IN0CH), nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"(0=In1, 1=In2)", WS_CHILD | WS_VISIBLE, 496, 256, 100, 20, hParent, nullptr, nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"Entrada 1 (Opc):", WS_CHILD | WS_VISIBLE, 24, 290, 100, 20, hParent, nullptr, nullptr, nullptr);
+		g_hCmbIn1Driver = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL,
+			128, 287, 250, 160, hParent, reinterpret_cast<HMENU>(IDC_CMB_IN1DRIVER), nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Channel:", WS_CHILD | WS_VISIBLE, 388, 290, 56, 20, hParent, nullptr, nullptr, nullptr);
+		g_hEditIn1Ch = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			446, 287, 42, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_IN1CH), nullptr, nullptr);
+
+		// Bottom buttons
+		CreateWindowW(L"BUTTON", L"Salvar RS_ASIO.ini",
+			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 12, 342, 180, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_SAVEINI), nullptr, nullptr);
+		CreateWindowW(L"BUTTON", L"Recarregar do Jogo",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 202, 342, 160, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_LOADINI), nullptr, nullptr);
+		CreateWindowW(L"BUTTON", L"Atualizar Drivers ASIO",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 372, 342, 165, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_REFRESHDRV), nullptr, nullptr);
+	}
+
+	LRESULT CALLBACK PageWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+	{
+		switch (msg)
+		{
+			case WM_COMMAND:
+				return SendMessageW(g_hMainWnd, WM_COMMAND, wParam, lParam);
+			case WM_CTLCOLORSTATIC:
+			case WM_CTLCOLORBTN:
+			{
+				HDC hdc = reinterpret_cast<HDC>(wParam);
+				SetBkMode(hdc, TRANSPARENT);
+				return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+			}
+		}
+		return DefWindowProcW(hWnd, msg, wParam, lParam);
+	}
+
+	LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+	{
+		switch (msg)
+		{
+			case WM_CREATE:
+			{
+				g_hMainWnd = hWnd;
+
+				NONCLIENTMETRICSW ncm{};
+				ncm.cbSize = sizeof(ncm);
+				SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
+				g_hFont = CreateFontIndirectW(&ncm.lfMessageFont);
+
+				g_hTab = CreateWindowExW(0, WC_TABCONTROLW, L"",
+					WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+					10, 10, 624, 428, hWnd, reinterpret_cast<HMENU>(IDC_TAB), nullptr, nullptr);
+				SendMessageW(g_hTab, WM_SETFONT, reinterpret_cast<WPARAM>(g_hFont), TRUE);
+
+				TCITEMW tie{};
+				tie.mask = TCIF_TEXT;
+				tie.pszText = const_cast<LPWSTR>(L"1. Instalação");
+				TabCtrl_InsertItem(g_hTab, 0, &tie);
+				tie.pszText = const_cast<LPWSTR>(L"2. Configuração RS_ASIO.ini");
+				TabCtrl_InsertItem(g_hTab, 1, &tie);
+
+				RECT rcTab{};
+				GetClientRect(g_hTab, &rcTab);
+				TabCtrl_AdjustRect(g_hTab, FALSE, &rcTab);
+
+				g_hPageInstall = CreateWindowExW(0, L"RSAsioSetupPage", L"",
+					WS_CHILD | WS_VISIBLE,
+					10 + rcTab.left, 10 + rcTab.top, rcTab.right - rcTab.left, rcTab.bottom - rcTab.top,
+					hWnd, nullptr, nullptr, nullptr);
+				g_hPageConfig = CreateWindowExW(0, L"RSAsioSetupPage", L"",
+					WS_CHILD,
+					10 + rcTab.left, 10 + rcTab.top, rcTab.right - rcTab.left, rcTab.bottom - rcTab.top,
+					hWnd, nullptr, nullptr, nullptr);
+
+				CreateInstallPageControls(g_hPageInstall);
+				CreateConfigPageControls(g_hPageConfig);
+				SetFontRecursive(g_hPageInstall, g_hFont);
+				SetFontRecursive(g_hPageConfig, g_hFont);
+
+				PopulateDriverCombos();
+
+				// Defaults + auto-detect
+				IniData defaults;
+				auto drivers = EnumerateAllAsioDriverNames();
+				if (!drivers.empty())
+				{
+					// Prefer Focusrite USB ASIO if present
+					std::wstring preferred = drivers[0];
+					for (const auto& d : drivers)
+					{
+						if (d.find(L"Focusrite USB") != std::wstring::npos)
+						{
+							preferred = d;
+							break;
+						}
+					}
+					defaults.outDriver = preferred;
+					defaults.in0Driver = preferred;
+				}
+				ApplyIniToControls(defaults);
+
+				std::wstring detected = AutoDetectRocksmithFolder();
+				if (!detected.empty())
+				{
+					SetWindowTextW(g_hEditGamePath, detected.c_str());
+					LoadIniFromSelectedGameDir(false);
+				}
+				RefreshInstallStatus();
+				return 0;
+			}
+
+			case WM_NOTIFY:
+			{
+				LPNMHDR nm = reinterpret_cast<LPNMHDR>(lParam);
+				if (nm && nm->idFrom == IDC_TAB && nm->code == TCN_SELCHANGE)
+				{
+					int sel = TabCtrl_GetCurSel(g_hTab);
+					ShowWindow(g_hPageInstall, sel == 0 ? SW_SHOW : SW_HIDE);
+					ShowWindow(g_hPageConfig, sel == 1 ? SW_SHOW : SW_HIDE);
+				}
+				return 0;
+			}
+
+			case WM_COMMAND:
+			{
+				const int id = LOWORD(wParam);
+				const int code = HIWORD(wParam);
+
+				if (id == IDC_EDIT_GAMEPATH && code == EN_CHANGE)
+				{
+					RefreshInstallStatus();
+					return 0;
+				}
+
+				switch (id)
+				{
+					case IDC_BTN_BROWSE:
+					{
+						std::wstring folder = BrowseForFolder(hWnd);
+						if (!folder.empty())
+						{
+							SetWindowTextW(g_hEditGamePath, folder.c_str());
+							RefreshInstallStatus();
+							LoadIniFromSelectedGameDir(false);
+						}
+						break;
+					}
+					case IDC_BTN_AUTODETECT:
+					{
+						std::wstring folder = AutoDetectRocksmithFolder();
+						if (!folder.empty())
+						{
+							SetWindowTextW(g_hEditGamePath, folder.c_str());
+							RefreshInstallStatus();
+							LoadIniFromSelectedGameDir(false);
+						}
+						else
+						{
+							MessageBoxW(hWnd, L"Rocksmith 2014 não foi encontrado automaticamente nos caminhos padrão.\nUse 'Procurar...' para selecionar a pasta manualmente.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+						}
+						break;
+					}
+					case IDC_BTN_INSTALL:
+						DoInstallFiles();
+						break;
+					case IDC_BTN_UNINSTALL:
+						DoUninstallFiles();
+						break;
+					case IDC_BTN_OPENFOLDER:
+					{
+						std::wstring dir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+						if (DirExistsW(dir))
+							ShellExecuteW(hWnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+						break;
+					}
+					case IDC_BTN_OPENLOG:
+					{
+						std::wstring dir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+						std::wstring logPath = EnsureTrailingSlash(dir) + L"RS_ASIO-log.txt";
+						if (FileExistsW(logPath))
+							ShellExecuteW(hWnd, L"open", logPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+						else
+							MessageBoxW(hWnd, L"RS_ASIO-log.txt ainda não foi gerado. Abra o jogo uma vez primeiro.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+						break;
+					}
+					case IDC_BTN_PROBE:
+						DoProbeSelectedDriver();
+						break;
+					case IDC_BTN_LOADINI:
+						LoadIniFromSelectedGameDir(true);
+						break;
+					case IDC_BTN_SAVEINI:
+					{
+						std::wstring dir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+						if (dir.empty() || !DirExistsW(dir))
+						{
+							MessageBoxW(hWnd, L"Selecione primeiro a pasta do jogo na aba '1. Instalação'.", L"RS_ASIO Setup", MB_ICONWARNING);
+							break;
+						}
+						std::wstring iniPath = EnsureTrailingSlash(dir) + L"RS_ASIO.ini";
+						IniData data = ReadIniFromControls();
+						if (SaveIniFile(iniPath, data))
+						{
+							RefreshInstallStatus();
+							MessageBoxW(hWnd, L"RS_ASIO.ini salvo com sucesso!", L"RS_ASIO Setup", MB_ICONINFORMATION);
+						}
+						else
+						{
+							MessageBoxW(hWnd, L"Falha ao salvar RS_ASIO.ini. Verifique permissões na pasta do jogo.", L"RS_ASIO Setup", MB_ICONERROR);
+						}
+						break;
+					}
+					case IDC_BTN_REFRESHDRV:
+						PopulateDriverCombos();
+						MessageBoxW(hWnd, L"Lista de drivers ASIO (32-bit e 64-bit) atualizada.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+						break;
+				}
+				return 0;
+			}
+
+			case WM_DESTROY:
+				if (g_hFont) DeleteObject(g_hFont);
+				if (g_hFontBold) DeleteObject(g_hFontBold);
+				PostQuitMessage(0);
+				return 0;
+		}
+		return DefWindowProcW(hWnd, msg, wParam, lParam);
+	}
+}
+
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)
+{
+	CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+	INITCOMMONCONTROLSEX icc{};
+	icc.dwSize = sizeof(icc);
+	icc.dwICC = ICC_TAB_CLASSES | ICC_STANDARD_CLASSES;
+	InitCommonControlsEx(&icc);
+
+	WNDCLASSEXW pageWc{};
+	pageWc.cbSize = sizeof(pageWc);
+	pageWc.lpfnWndProc = PageWndProc;
+	pageWc.hInstance = hInstance;
+	pageWc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+	pageWc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+	pageWc.lpszClassName = L"RSAsioSetupPage";
+	RegisterClassExW(&pageWc);
+
+	WNDCLASSEXW wc{};
+	wc.cbSize = sizeof(wc);
+	wc.lpfnWndProc = MainWndProc;
+	wc.hInstance = hInstance;
+	wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+	wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+	wc.lpszClassName = L"RSAsioSetupMain";
+	RegisterClassExW(&wc);
+
+	RECT rc = { 0, 0, 644, 448 };
+	DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+	AdjustWindowRect(&rc, style, FALSE);
+
+	HWND hWnd = CreateWindowExW(
+		0,
+		L"RSAsioSetupMain",
+		L"RS_ASIO + Bridge64 — Instalador e Configurador",
+		style,
+		CW_USEDEFAULT, CW_USEDEFAULT,
+		rc.right - rc.left, rc.bottom - rc.top,
+		nullptr, nullptr, hInstance, nullptr);
+
+	ShowWindow(hWnd, nCmdShow);
+	UpdateWindow(hWnd);
+
+	MSG msg{};
+	while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+	{
+		if (!IsDialogMessageW(hWnd, &msg))
+		{
+			TranslateMessage(&msg);
+			DispatchMessageW(&msg);
+		}
+	}
+
+	CoUninitialize();
+	return static_cast<int>(msg.wParam);
+}

@@ -36,6 +36,9 @@ struct RSAsioConfig
 	RSAsioDevice::BufferSizeMode bufferMode = RSAsioDevice::BufferSizeMode_Driver;
 	unsigned customBufferSize = 128;
 	AsioSharedHost::ResamplingMode resamplingMode = AsioSharedHost::ResamplingMode_Auto;
+	bool enableBridge64 = true;
+	bool forceBridge64 = false;
+	std::wstring bridge64Path;
 };
 
 struct RSConfig

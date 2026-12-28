@@ -16,35 +16,79 @@ void RSAsioDeviceEnum::UpdateAvailableDevices()
 
 	ClearAll();
 
-	std::vector<AsioHelpers::DriverInfo> asioDriversInfo = AsioHelpers::FindDrivers();
+	std::vector<AsioHelpers::DriverInfo> asioDriversInfo = AsioHelpers::FindDrivers(m_Config.enableBridge64);
 
 	std::vector<AsioSharedHost*> createdAsioHosts;
+	auto fnTryDriverInfo = [&](const AsioHelpers::DriverInfo& info) -> AsioSharedHost*
+	{
+		// check if we already have this host created
+		for (const auto& host : createdAsioHosts)
+		{
+			if (host->GetAsioDllPath() == info.DllPath && host->GetIsBridge64() == info.Is64Bit)
+			{
+				host->AddRef();
+				return host;
+			}
+		}
+
+		// if we got here, we don't have it created yet and we'll create it now
+		AsioSharedHost* newHost = AsioHelpers::CreateAsioHost(info, m_Config.bridge64Path);
+		if (newHost)
+		{
+			newHost->SetResamplingMode(m_Config.resamplingMode);
+			createdAsioHosts.push_back(newHost);
+			newHost->AddRef();
+			return newHost;
+		}
+		return nullptr;
+	};
+
 	auto fnFindOrCreateAsioHost = [&](const std::string& name) -> AsioSharedHost*
 	{
+		const AsioHelpers::DriverInfo* info32 = nullptr;
+		const AsioHelpers::DriverInfo* info64 = nullptr;
+
 		for (const auto& info : asioDriversInfo)
 		{
 			if (info.Name == name)
 			{
-				// check if we already have this host created
-				for (const auto& host : createdAsioHosts)
+				if (info.Is64Bit)
 				{
-					if (host->GetAsioDllPath() == info.DllPath)
-					{
-						host->AddRef();
-						return host;
-					}
+					if (!info64) info64 = &info;
 				}
-
-				// if we got here, we don't have it created yet and we'll create it now
-				AsioSharedHost* newHost = AsioHelpers::CreateAsioHost(info);
-				if (newHost)
+				else
 				{
-					newHost->SetResamplingMode(m_Config.resamplingMode);
-					createdAsioHosts.push_back(newHost);
-					newHost->AddRef();
-					return newHost;
+					if (!info32) info32 = &info;
 				}
 			}
+		}
+
+		if (m_Config.forceBridge64 && m_Config.enableBridge64 && info64)
+		{
+			rslog::info_ts() << __FUNCTION__ << " - ForceBridge64 enabled; using 64-bit bridge for \"" << name << "\"" << std::endl;
+			if (AsioSharedHost* host = fnTryDriverInfo(*info64))
+				return host;
+		}
+
+		if (info32)
+		{
+			if (AsioSharedHost* host = fnTryDriverInfo(*info32))
+				return host;
+
+			if (m_Config.enableBridge64 && info64)
+			{
+				rslog::info_ts() << __FUNCTION__ << " - 32-bit driver failed for \"" << name << "\"; falling back to bridge64.exe (x64)" << std::endl;
+			}
+		}
+
+		if (m_Config.enableBridge64 && info64)
+		{
+			if (!info32)
+			{
+				rslog::info_ts() << __FUNCTION__ << " - no 32-bit driver found for \"" << name << "\"; using bridge64.exe (x64)" << std::endl;
+			}
+			if (AsioSharedHost* host = fnTryDriverInfo(*info64))
+				return host;
 		}
 
 		return nullptr;

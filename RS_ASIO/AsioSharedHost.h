@@ -16,7 +16,7 @@ public:
 class AsioSharedHost : public ComBaseUnknown<IUnknown>
 {
 public:
-	AsioSharedHost(const CLSID& clsid, const std::string& asioDllPath);
+	AsioSharedHost(const CLSID& clsid, const std::string& asioDllPath, bool useBridge64 = false, const std::wstring& bridge64Path = L"");
 	AsioSharedHost(const AsioSharedHost&) = delete;
 	AsioSharedHost(AsioSharedHost&&) = delete;
 	virtual ~AsioSharedHost();
@@ -26,6 +26,7 @@ public:
 	const bool GetIsAsio4All() const { return m_AsioDllIsAsio4all; }
 
 	const std::string GetAsioDllPath() const { return m_AsioDllPath; }
+	bool GetIsBridge64() const { return m_UseBridge64; }
 
 	enum ResamplingMode
 	{
@@ -102,4 +103,5 @@ private:
 	std::string m_DriverName;
 	std::string m_AsioDllPath;
 	bool m_AsioDllIsAsio4all = false;
+	bool m_UseBridge64 = false;
 };

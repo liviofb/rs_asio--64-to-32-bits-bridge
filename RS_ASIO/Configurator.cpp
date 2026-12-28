@@ -366,6 +366,24 @@ static void LoadConfigIni(RSConfig& out)
 							rslog::error_ts() << __FUNCTION__ << " - invalid value for resampling mode. valid values are \"disabled\", \"always\", \"auto\". line: " << line << std::endl;
 						}
 					}
+					else if (key == "enablebridge64")
+					{
+						parseBoolString(val, out.asioConfig.enableBridge64);
+					}
+					else if (key == "forcebridge64")
+					{
+						parseBoolString(val, out.asioConfig.forceBridge64);
+					}
+					else if (key == "bridge64path")
+					{
+						int wlen = MultiByteToWideChar(CP_ACP, 0, val.c_str(), -1, nullptr, 0);
+						if (wlen > 1)
+						{
+							std::wstring wpath(wlen - 1, L'\0');
+							MultiByteToWideChar(CP_ACP, 0, val.c_str(), -1, &wpath[0], wlen);
+							out.asioConfig.bridge64Path = std::move(wpath);
+						}
+					}
 				}
 				else if (currentSection == SectionAsioOut)
 				{

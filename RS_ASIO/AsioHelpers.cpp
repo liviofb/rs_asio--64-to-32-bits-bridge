@@ -88,7 +88,7 @@ static bool ReadRegistryClsid(CLSID& out, HKEY hKey, const TCHAR* valueName)
 	return true;
 }
 
-static bool GetRegistryAsioDriverPath(std::string& out, const CLSID& clsid)
+static bool GetRegistryAsioDriverPath(std::string& out, const CLSID& clsid, REGSAM wow64Flag)
 {
 	LPOLESTR clsidStr = nullptr;
 	if (FAILED(StringFromCLSID(clsid, &clsidStr)))
@@ -99,15 +99,19 @@ static bool GetRegistryAsioDriverPath(std::string& out, const CLSID& clsid)
 	bool result = false;
 	HKEY hKeyClsidRoot = nullptr;
 
-	LSTATUS regStatus = RegOpenKey(HKEY_CLASSES_ROOT, COM_CLSID, &hKeyClsidRoot);
+	LSTATUS regStatus = RegOpenKeyEx(HKEY_LOCAL_MACHINE, TEXT("SOFTWARE\\Classes\\CLSID"), 0, KEY_READ | wow64Flag, &hKeyClsidRoot);
+	if (regStatus != ERROR_SUCCESS)
+	{
+		regStatus = RegOpenKeyEx(HKEY_CLASSES_ROOT, COM_CLSID, 0, KEY_READ | wow64Flag, &hKeyClsidRoot);
+	}
 	if (regStatus == ERROR_SUCCESS)
 	{
 		HKEY hKeyClsidFound = nullptr;
-		regStatus = RegOpenKeyEx(hKeyClsidRoot, clsidStr, 0, KEY_READ, &hKeyClsidFound);
+		regStatus = RegOpenKeyEx(hKeyClsidRoot, clsidStr, 0, KEY_READ | wow64Flag, &hKeyClsidFound);
 		if (regStatus == ERROR_SUCCESS)
 		{
 			HKEY hKeyInprocServer = nullptr;
-			regStatus = RegOpenKeyEx(hKeyClsidFound, INPROC_SERVER, 0, KEY_READ, &hKeyInprocServer);
+			regStatus = RegOpenKeyEx(hKeyClsidFound, INPROC_SERVER, 0, KEY_READ | wow64Flag, &hKeyInprocServer);
 			if (regStatus == ERROR_SUCCESS)
 			{
 				result = ReadRegistryStringA<MAX_PATH>(out, hKeyInprocServer, nullptr);
@@ -126,18 +130,19 @@ static bool GetRegistryAsioDriverPath(std::string& out, const CLSID& clsid)
 }
 
 
-static bool GetRegistryDriverInfo(AsioHelpers::DriverInfo& outInfo, HKEY hKey, const TCHAR* keyName)
+static bool GetRegistryDriverInfo(AsioHelpers::DriverInfo& outInfo, HKEY hKey, const TCHAR* keyName, REGSAM wow64Flag, bool is64Bit)
 {
 	bool result = false;
 
 	HKEY	hksub;
-	LSTATUS regStatus = RegOpenKeyEx(hKey, keyName, 0, KEY_READ, &hksub);
+	LSTATUS regStatus = RegOpenKeyEx(hKey, keyName, 0, KEY_READ | wow64Flag, &hksub);
 	if (regStatus == ERROR_SUCCESS)
 	{
 		AsioHelpers::DriverInfo tmpInfo;
 
 		// set name
 		tmpInfo.Name = ConvertWStrToStr(keyName);
+		tmpInfo.Is64Bit = is64Bit;
 
 		// read CLSID
 		result = ReadRegistryClsid(tmpInfo.Clsid, hksub, COM_CLSID);
@@ -147,7 +152,7 @@ static bool GetRegistryDriverInfo(AsioHelpers::DriverInfo& outInfo, HKEY hKey, c
 			ReadRegistryStringA<128>(tmpInfo.Description, hksub, ASIO_DESC);
 
 			// figure out DLL path
-			result = GetRegistryAsioDriverPath(tmpInfo.DllPath, tmpInfo.Clsid);
+			result = GetRegistryAsioDriverPath(tmpInfo.DllPath, tmpInfo.Clsid, wow64Flag);
 		}
 
 		RegCloseKey(hksub);
@@ -220,16 +225,10 @@ static std::optional<AsioHelpers::DriverInfo> GetWineAsioInfo()
 	return result;
 }
 
-std::vector<AsioHelpers::DriverInfo> AsioHelpers::FindDrivers()
+static void EnumerateRegistryDrivers(std::vector<AsioHelpers::DriverInfo>& outResult, REGSAM wow64Flag, bool is64Bit)
 {
-	static std::optional<AsioHelpers::DriverInfo> WineAsioInfo = GetWineAsioInfo();
-
-	rslog::info_ts() << __FUNCTION__ << std::endl;
-
-	std::vector<AsioHelpers::DriverInfo> result;
-
 	HKEY hkEnum = 0;
-	LSTATUS regStatus = RegOpenKey(HKEY_LOCAL_MACHINE, ASIO_PATH, &hkEnum);
+	LSTATUS regStatus = RegOpenKeyEx(HKEY_LOCAL_MACHINE, ASIO_PATH, 0, KEY_READ | wow64Flag, &hkEnum);
 	if (regStatus == ERROR_SUCCESS)
 	{
 		TCHAR keyName[MAX_PATH];
@@ -238,14 +237,32 @@ std::vector<AsioHelpers::DriverInfo> AsioHelpers::FindDrivers()
 		while (RegEnumKey(hkEnum, keyIndex++, keyName, MAX_PATH) == ERROR_SUCCESS)
 		{
 			AsioHelpers::DriverInfo info;
-			if (GetRegistryDriverInfo(info, hkEnum, keyName))
+			if (GetRegistryDriverInfo(info, hkEnum, keyName, wow64Flag, is64Bit))
 			{
-				rslog::info_ts() << "  " << info.Name.c_str() << std::endl;
-				result.push_back(std::move(info));
+				rslog::info_ts() << "  " << info.Name.c_str() << (is64Bit ? " (x64 via bridge64)" : "") << std::endl;
+				outResult.push_back(std::move(info));
 			}
 		}
 
 		RegCloseKey(hkEnum);
+	}
+}
+
+std::vector<AsioHelpers::DriverInfo> AsioHelpers::FindDrivers(bool include64Bit)
+{
+	static std::optional<AsioHelpers::DriverInfo> WineAsioInfo = GetWineAsioInfo();
+
+	rslog::info_ts() << __FUNCTION__ << std::endl;
+
+	std::vector<AsioHelpers::DriverInfo> result;
+
+	// 1. Native 32-bit ASIO drivers
+	EnumerateRegistryDrivers(result, KEY_WOW64_32KEY, false);
+
+	// 2. 64-bit ASIO drivers (read-only discovery for bridge64.exe fallback)
+	if (include64Bit)
+	{
+		EnumerateRegistryDrivers(result, KEY_WOW64_64KEY, true);
 	}
 
 	if (WineAsioInfo.has_value())
@@ -257,9 +274,9 @@ std::vector<AsioHelpers::DriverInfo> AsioHelpers::FindDrivers()
 	return result;
 }
 
-AsioSharedHost* AsioHelpers::CreateAsioHost(const DriverInfo& driverInfo)
+AsioSharedHost* AsioHelpers::CreateAsioHost(const DriverInfo& driverInfo, const std::wstring& bridge64Path)
 {
-	AsioSharedHost* host = new AsioSharedHost(driverInfo.Clsid, driverInfo.DllPath);
+	AsioSharedHost* host = new AsioSharedHost(driverInfo.Clsid, driverInfo.DllPath, driverInfo.Is64Bit, bridge64Path);
 	if (!host->IsValid())
 	{
 		host->Release();
