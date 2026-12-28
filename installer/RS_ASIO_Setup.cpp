@@ -91,11 +91,20 @@ namespace
 	HWND g_hTab = nullptr;
 	HWND g_hPageInstall = nullptr;
 	HWND g_hPageConfig = nullptr;
+	HWND g_hTooltipInstall = nullptr;
+	HWND g_hTooltipConfig = nullptr;
 
 	// Tab 0 controls
 	HWND g_hEditGamePath = nullptr;
 	HWND g_hLblGameStatus = nullptr;
 	HWND g_hEditFilesStatus = nullptr;
+	HWND g_hBtnBrowse = nullptr;
+	HWND g_hBtnAutoDetect = nullptr;
+	HWND g_hBtnInstall = nullptr;
+	HWND g_hBtnUninstall = nullptr;
+	HWND g_hBtnOpenFolder = nullptr;
+	HWND g_hBtnOpenLog = nullptr;
+	HWND g_hBtnProbe = nullptr;
 
 	// Tab 1 controls
 	HWND g_hChkEnableAsio = nullptr;
@@ -115,6 +124,9 @@ namespace
 	HWND g_hEditIn0Ch = nullptr;
 	HWND g_hCmbIn1Driver = nullptr;
 	HWND g_hEditIn1Ch = nullptr;
+	HWND g_hBtnSaveIni = nullptr;
+	HWND g_hBtnLoadIni = nullptr;
+	HWND g_hBtnRefreshDrv = nullptr;
 
 	std::wstring TrimW(const std::wstring& s)
 	{
@@ -713,6 +725,55 @@ namespace
 		}, reinterpret_cast<LPARAM>(hFont));
 	}
 
+	HWND CreateTooltipControl(HWND hParent)
+	{
+		HWND hTip = CreateWindowExW(
+			WS_EX_TOPMOST,
+			TOOLTIPS_CLASSW,
+			nullptr,
+			WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+			CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+			hParent, nullptr, nullptr, nullptr);
+		if (hTip)
+		{
+			SendMessageW(hTip, TTM_SETMAXTIPWIDTH, 0, 360);
+			SendMessageW(hTip, TTM_SETDELAYTIME, TTDT_INITIAL, 300);
+			SendMessageW(hTip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 12000);
+		}
+		return hTip;
+	}
+
+	void AddTooltipToControl(HWND hTip, HWND hTarget, const wchar_t* text)
+	{
+		if (!hTip || !hTarget || !text)
+			return;
+
+		auto attach = [&](HWND h)
+		{
+			TOOLINFOW ti{};
+			ti.cbSize = sizeof(ti);
+			ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+			ti.hwnd = GetParent(h);
+			ti.uId = reinterpret_cast<UINT_PTR>(h);
+			ti.lpszText = const_cast<LPWSTR>(text);
+			SendMessageW(hTip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
+		};
+
+		attach(hTarget);
+
+		// For editable ComboBoxes, also attach to the inner Edit control so hovering over the text box shows the tooltip
+		wchar_t clsName[32] = {};
+		if (GetClassNameW(hTarget, clsName, _countof(clsName)) > 0 && _wcsicmp(clsName, L"ComboBox") == 0)
+		{
+			COMBOBOXINFO cbi{};
+			cbi.cbSize = sizeof(cbi);
+			if (GetComboBoxInfo(hTarget, &cbi) && cbi.hwndItem && cbi.hwndItem != hTarget)
+			{
+				attach(cbi.hwndItem);
+			}
+		}
+	}
+
 	void CreateInstallPageControls(HWND hParent)
 	{
 		CreateWindowW(L"STATIC", L"Rocksmith 2014 folder (containing Rocksmith2014.exe):",
@@ -721,10 +782,10 @@ namespace
 		g_hEditGamePath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
 			WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 14, 38, 390, 26, hParent, reinterpret_cast<HMENU>(IDC_EDIT_GAMEPATH), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Browse...",
+		g_hBtnBrowse = CreateWindowW(L"BUTTON", L"Browse...",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 412, 37, 92, 28, hParent, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Auto-detect",
+		g_hBtnAutoDetect = CreateWindowW(L"BUTTON", L"Auto-detect",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 510, 37, 96, 28, hParent, reinterpret_cast<HMENU>(IDC_BTN_AUTODETECT), nullptr, nullptr);
 
 		g_hLblGameStatus = CreateWindowW(L"STATIC", L"",
@@ -734,20 +795,30 @@ namespace
 			WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | WS_VSCROLL,
 			14, 100, 592, 195, hParent, reinterpret_cast<HMENU>(IDC_EDIT_FILESSTATUS), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Install / Update Files",
+		g_hBtnInstall = CreateWindowW(L"BUTTON", L"Install / Update Files",
 			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 14, 310, 200, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_INSTALL), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Uninstall Files",
+		g_hBtnUninstall = CreateWindowW(L"BUTTON", L"Uninstall Files",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 224, 310, 135, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_UNINSTALL), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Open Folder",
+		g_hBtnOpenFolder = CreateWindowW(L"BUTTON", L"Open Folder",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 369, 310, 110, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_OPENFOLDER), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"View Log",
+		g_hBtnOpenLog = CreateWindowW(L"BUTTON", L"View Log",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 489, 310, 117, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_OPENLOG), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Test 64-bit Driver (bridge64 --probe)",
+		g_hBtnProbe = CreateWindowW(L"BUTTON", L"Test 64-bit Driver (bridge64 --probe)",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 354, 270, 30, hParent, reinterpret_cast<HMENU>(IDC_BTN_PROBE), nullptr, nullptr);
+
+		g_hTooltipInstall = CreateTooltipControl(hParent);
+		AddTooltipToControl(g_hTooltipInstall, g_hEditGamePath, L"Path to your Rocksmith 2014 installation directory (the folder containing Rocksmith2014.exe).");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnBrowse, L"Manually choose your Rocksmith 2014 folder.");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnAutoDetect, L"Scan common Steam and Games directories for Rocksmith2014.exe.");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnInstall, L"Copies avrt.dll, RS_ASIO.dll, and bridge64.exe into the game folder. Creates RS_ASIO.ini if missing (never overwrites an existing one).");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnUninstall, L"Removes avrt.dll, RS_ASIO.dll, and bridge64.exe from the game folder while keeping your RS_ASIO.ini.");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnOpenFolder, L"Open the selected Rocksmith 2014 folder in Windows Explorer.");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnOpenLog, L"Open RS_ASIO-log.txt to check driver initialization and bridge64 status.");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnProbe, L"Runs bridge64.exe to query the selected 64-bit ASIO driver's sample rate, buffer sizes, and channels.");
 	}
 
 	void CreateConfigPageControls(HWND hParent)
@@ -826,12 +897,35 @@ namespace
 			446, 287, 42, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_IN1CH), nullptr, nullptr);
 
 		// Bottom buttons
-		CreateWindowW(L"BUTTON", L"Save RS_ASIO.ini",
+		g_hBtnSaveIni = CreateWindowW(L"BUTTON", L"Save RS_ASIO.ini",
 			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 12, 342, 180, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_SAVEINI), nullptr, nullptr);
-		CreateWindowW(L"BUTTON", L"Reload from Game",
+		g_hBtnLoadIni = CreateWindowW(L"BUTTON", L"Reload from Game",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 202, 342, 160, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_LOADINI), nullptr, nullptr);
-		CreateWindowW(L"BUTTON", L"Refresh ASIO Drivers",
+		g_hBtnRefreshDrv = CreateWindowW(L"BUTTON", L"Refresh ASIO Drivers",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 372, 342, 165, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_REFRESHDRV), nullptr, nullptr);
+
+		// Hover tooltips for all configuration options
+		g_hTooltipConfig = CreateTooltipControl(hParent);
+		AddTooltipToControl(g_hTooltipConfig, g_hChkEnableAsio, L"Enables ASIO audio devices in Rocksmith 2014 via RS_ASIO. Keep checked to use your ASIO interface.");
+		AddTooltipToControl(g_hTooltipConfig, g_hChkWasapiOut, L"Exposes standard Windows WASAPI output devices alongside ASIO. Usually unchecked (0) when routing output through your ASIO interface.");
+		AddTooltipToControl(g_hTooltipConfig, g_hChkWasapiIn, L"Exposes standard Windows WASAPI input devices (such as Real Tone Cable or USB mics). Usually unchecked (0) when using ASIO.");
+		AddTooltipToControl(g_hTooltipConfig, g_hChkRate441, L"Runs Rocksmith 2014 natively at 44.1 kHz instead of 48 kHz. Only enable if your interface cannot run at 48 kHz.");
+		AddTooltipToControl(g_hTooltipConfig, g_hCmbBufMode, L"Controls how ASIO buffer size is selected:\r\n- driver: uses the buffer size set in your interface's control panel\r\n- host: matches the size requested by the game\r\n- custom: forces the exact CustomBuffer size");
+		AddTooltipToControl(g_hTooltipConfig, g_hEditCustomBuf, L"Custom ASIO buffer size in samples (e.g. 64, 96, 128, 192). Lower values reduce latency but require more CPU stability. Used when BufferSizeMode=custom.");
+		AddTooltipToControl(g_hTooltipConfig, g_hCmbResample, L"Sample rate mismatch handling:\r\n- Auto: tries switching the driver to the game's rate first, falls back to resampling\r\n- Disabled: never resamples\r\n- Always: keeps current driver rate and always resamples on the fly");
+		AddTooltipToControl(g_hTooltipConfig, g_hChkBridge64, L"When enabled, RS_ASIO automatically launches bridge64.exe to talk to 64-bit ASIO drivers if no 32-bit driver is installed or if loading the 32-bit driver fails.");
+		AddTooltipToControl(g_hTooltipConfig, g_hChkForceBridge64, L"Forces RS_ASIO to use the 64-bit ASIO driver via bridge64.exe even if a 32-bit driver is also installed on your system.");
+		AddTooltipToControl(g_hTooltipConfig, g_hEditBridgePath, L"Optional custom path to bridge64.exe. Leave blank to automatically use bridge64.exe in the Rocksmith 2014 folder.");
+		AddTooltipToControl(g_hTooltipConfig, g_hCmbOutDriver, L"ASIO driver name used for game audio output (backing tracks + guitar tone). Leave empty to disable ASIO output.");
+		AddTooltipToControl(g_hTooltipConfig, g_hEditOutCh, L"Starting 0-based stereo output channel index (0 = Outputs 1 & 2, 2 = Outputs 3 & 4).");
+		AddTooltipToControl(g_hTooltipConfig, g_hEditOutVol, L"Software master output volume percentage (0 to 1000, default 100).");
+		AddTooltipToControl(g_hTooltipConfig, g_hCmbIn0Driver, L"ASIO driver name used for primary guitar/bass input (Player 1). Usually the same driver as Output.");
+		AddTooltipToControl(g_hTooltipConfig, g_hEditIn0Ch, L"0-based input channel index for Player 1 guitar/bass (0 = Input 1, 1 = Input 2). Note: on Focusrite Scarlett Solo, the 1/4\" instrument jack is usually Channel 1 (Input 2).");
+		AddTooltipToControl(g_hTooltipConfig, g_hCmbIn1Driver, L"Optional ASIO driver name for secondary input (Player 2 / Multiplayer). Leave blank if unused.");
+		AddTooltipToControl(g_hTooltipConfig, g_hEditIn1Ch, L"0-based input channel index for Player 2 guitar/bass (0 = Input 1, 1 = Input 2).");
+		AddTooltipToControl(g_hTooltipConfig, g_hBtnSaveIni, L"Write these settings to RS_ASIO.ini inside the selected Rocksmith 2014 folder.");
+		AddTooltipToControl(g_hTooltipConfig, g_hBtnLoadIni, L"Reload settings from the existing RS_ASIO.ini in the selected game folder.");
+		AddTooltipToControl(g_hTooltipConfig, g_hBtnRefreshDrv, L"Re-scan Windows Registry (both 32-bit and 64-bit) for installed ASIO drivers.");
 	}
 
 	LRESULT CALLBACK PageWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -1051,7 +1145,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)
 
 	INITCOMMONCONTROLSEX icc{};
 	icc.dwSize = sizeof(icc);
-	icc.dwICC = ICC_TAB_CLASSES | ICC_STANDARD_CLASSES;
+	icc.dwICC = ICC_TAB_CLASSES | ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES;
 	InitCommonControlsEx(&icc);
 
 	WNDCLASSEXW pageWc{};
