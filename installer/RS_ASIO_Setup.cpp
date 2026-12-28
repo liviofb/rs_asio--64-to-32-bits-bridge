@@ -102,7 +102,7 @@ namespace
 	struct RocksmithAudioIni
 	{
 		bool exclusiveMode = true;
-		bool win32UltraLowLatencyMode = false;
+		bool win32UltraLowLatencyMode = true;
 		bool enableMicrophone = false;
 		bool realToneCableOnly = false;
 		bool forceWdm = false;
@@ -1170,7 +1170,7 @@ namespace
 
 		g_hRsChkExclusive = CreateWindowW(L"BUTTON", L"ExclusiveMode (recommended: ON)",
 			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 34, 260, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_EXCLUSIVE), nullptr, nullptr);
-		g_hRsChkUltraLow = CreateWindowW(L"BUTTON", L"Win32UltraLowLatencyMode (recommended: OFF)",
+		g_hRsChkUltraLow = CreateWindowW(L"BUTTON", L"Win32UltraLowLatencyMode (required: ON)",
 			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 296, 34, 296, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_ULTRALOW), nullptr, nullptr);
 
 		g_hRsChkMic = CreateWindowW(L"BUTTON", L"EnableMicrophone",
@@ -1209,7 +1209,7 @@ namespace
 
 		g_hTooltipRsAudio = CreateTooltipControl(hParent);
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkExclusive, L"Enables WASAPI/ASIO exclusive audio mode in Rocksmith 2014. Required (ON) for RS_ASIO.");
-		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkUltraLow, L"When ON, forces an ultra-tight audio loop that frequently causes static, crackling, and xruns with RS_ASIO. Keep OFF (0) for clean ASIO audio.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkUltraLow, L"Enables event-driven audio callbacks in Rocksmith 2014. REQUIRED (ON / 1) for RS_ASIO to initialize.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkMic, L"Enables microphone input mode in Rocksmith. Leave OFF unless you configured [Asio.Input.Mic] in RS_ASIO.ini.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkRtc, L"Restricts input to the official Ubisoft Real Tone Cable only. Keep OFF (0) when using an ASIO audio interface.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkWdm, L"Forces legacy WDM audio backend instead of WASAPI/ASIO. Must be OFF (0) for RS_ASIO to work.");
@@ -1217,7 +1217,7 @@ namespace
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkDumpLog, L"Makes Rocksmith write verbose internal audio logs. Usually OFF (0) unless troubleshooting.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsEditLatBuf, L"Number of internal engine audio buffers (default 4). Lower values (e.g. 2) slightly reduce latency but can cause crackling/xruns if too low.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsEditMaxOutBuf, L"Caps Rocksmith's output buffer size in frames. Keep 0 (automatic) so RS_ASIO controls the buffer size cleanly.");
-		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnPreset, L"Sets ExclusiveMode=1, Win32UltraLowLatencyMode=0, EnableMicrophone=0, LatencyBuffer=4, RealToneCableOnly=0, ForceWDM=0, ForceDirectXSink=0, MaxOutputBufferSize=0.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnPreset, L"Sets ExclusiveMode=1, Win32UltraLowLatencyMode=1, EnableMicrophone=0, LatencyBuffer=4, RealToneCableOnly=0, ForceWDM=0, ForceDirectXSink=0, MaxOutputBufferSize=0.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnSave, L"Saves the [Audio] section into Rocksmith.ini inside the selected game folder without altering graphics/other sections.");
 		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnLoad, L"Reloads [Audio] settings from Rocksmith.ini in the selected game folder.");
 	}
@@ -1436,7 +1436,7 @@ namespace
 					{
 						RocksmithAudioIni rec;
 						rec.exclusiveMode = true;
-						rec.win32UltraLowLatencyMode = false;
+						rec.win32UltraLowLatencyMode = true;
 						rec.enableMicrophone = false;
 						rec.realToneCableOnly = false;
 						rec.forceWdm = false;
