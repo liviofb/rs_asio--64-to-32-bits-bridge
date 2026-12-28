@@ -82,10 +82,10 @@ namespace
 		bool gameSampleRate44100 = false;
 
 		std::wstring bufferSizeMode = L"custom";
-		std::wstring customBufferSize = L"64";
+		std::wstring customBufferSize = L"144";
 		std::wstring resamplingMode = L"Auto";
 		bool enableBridge64 = true;
-		bool forceBridge64 = false;
+		bool forceBridge64 = true;
 		std::wstring bridge64Path;
 
 		std::wstring outDriver;
@@ -93,10 +93,10 @@ namespace
 		std::wstring outMasterVol = L"100";
 
 		std::wstring in0Driver;
-		std::wstring in0Channel = L"0";
+		std::wstring in0Channel = L"1";
 
 		std::wstring in1Driver;
-		std::wstring in1Channel = L"1";
+		std::wstring in1Channel;
 	};
 
 	struct RocksmithAudioIni
@@ -1072,7 +1072,7 @@ namespace
 			400, 30, 195, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_RATE441), nullptr, nullptr);
 
 		// Section: ASIO & Bridge64
-		CreateWindowW(L"BUTTON", L"ASIO & 64-bit Bridge ([Asio])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+		CreateWindowW(L"BUTTON", L"ASIO && 64-bit Bridge ([Asio])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
 			12, 72, 596, 116, hParent, nullptr, nullptr, nullptr);
 
 		CreateWindowW(L"STATIC", L"BufferSizeMode:", WS_CHILD | WS_VISIBLE, 24, 96, 105, 20, hParent, nullptr, nullptr, nullptr);
@@ -1083,7 +1083,7 @@ namespace
 		SendMessageW(g_hCmbBufMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"custom"));
 
 		CreateWindowW(L"STATIC", L"CustomBuffer:", WS_CHILD | WS_VISIBLE, 240, 96, 92, 20, hParent, nullptr, nullptr, nullptr);
-		g_hEditCustomBuf = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"64", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+		g_hEditCustomBuf = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"144", WS_CHILD | WS_VISIBLE | ES_NUMBER,
 			334, 93, 60, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_CUSTOMBUF), nullptr, nullptr);
 
 		CreateWindowW(L"STATIC", L"Resampling:", WS_CHILD | WS_VISIBLE, 408, 96, 80, 20, hParent, nullptr, nullptr, nullptr);
@@ -1103,7 +1103,7 @@ namespace
 			178, 153, 416, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_BRIDGEPATH), nullptr, nullptr);
 
 		// Section: Drivers & Channels
-		CreateWindowW(L"BUTTON", L"Drivers & Channels ([Asio.Output] / [Asio.Input.*])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+		CreateWindowW(L"BUTTON", L"Drivers && Channels ([Asio.Output] / [Asio.Input.*])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
 			12, 196, 596, 134, hParent, nullptr, nullptr, nullptr);
 
 		CreateWindowW(L"STATIC", L"Output Driver:", WS_CHILD | WS_VISIBLE, 24, 222, 100, 20, hParent, nullptr, nullptr, nullptr);
@@ -1165,7 +1165,7 @@ namespace
 
 	void CreateRsAudioPageControls(HWND hParent)
 	{
-		CreateWindowW(L"BUTTON", L"Rocksmith.ini — [Audio] Engine Settings", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+		CreateWindowW(L"BUTTON", L"Rocksmith.ini - [Audio] Engine Settings", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
 			12, 8, 596, 224, hParent, nullptr, nullptr, nullptr);
 
 		g_hRsChkExclusive = CreateWindowW(L"BUTTON", L"ExclusiveMode (recommended: ON)",
