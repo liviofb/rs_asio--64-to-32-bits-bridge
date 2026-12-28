@@ -482,30 +482,30 @@ namespace
 
 		if (gameDir.empty() || !DirExistsW(gameDir))
 		{
-			SetWindowTextW(g_hLblGameStatus, L"Selecione uma pasta válida do Rocksmith 2014.");
+			SetWindowTextW(g_hLblGameStatus, L"Select a valid Rocksmith 2014 installation folder.");
 		}
 		else
 		{
 			std::wstring slashDir = EnsureTrailingSlash(gameDir);
 			bool hasGameExe = FileExistsW(slashDir + L"Rocksmith2014.exe");
 			SetWindowTextW(g_hLblGameStatus, hasGameExe
-				? L"OK: Rocksmith2014.exe encontrado nesta pasta."
-				: L"Aviso: Rocksmith2014.exe não encontrado nesta pasta (verifique o caminho).");
+				? L"OK: Rocksmith2014.exe found in this folder."
+				: L"Warning: Rocksmith2014.exe was not found in this folder (check path).");
 
-			ss << L"Arquivos na pasta do jogo:\r\n";
-			ss << L"  avrt.dll      : " << (FileExistsW(slashDir + L"avrt.dll") ? L"Instalado" : L"Não instalado") << L"\r\n";
-			ss << L"  RS_ASIO.dll   : " << (FileExistsW(slashDir + L"RS_ASIO.dll") ? L"Instalado" : L"Não instalado") << L"\r\n";
-			ss << L"  bridge64.exe  : " << (FileExistsW(slashDir + L"bridge64.exe") ? L"Instalado" : L"Não instalado") << L"\r\n";
-			ss << L"  RS_ASIO.ini   : " << (FileExistsW(slashDir + L"RS_ASIO.ini") ? L"Presente" : L"Não encontrado") << L"\r\n\r\n";
+			ss << L"Files in game folder:\r\n";
+			ss << L"  avrt.dll      : " << (FileExistsW(slashDir + L"avrt.dll") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  RS_ASIO.dll   : " << (FileExistsW(slashDir + L"RS_ASIO.dll") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  bridge64.exe  : " << (FileExistsW(slashDir + L"bridge64.exe") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  RS_ASIO.ini   : " << (FileExistsW(slashDir + L"RS_ASIO.ini") ? L"Present" : L"Not found") << L"\r\n\r\n";
 		}
 
-		ss << L"Arquivos de origem encontrados pelo instalador:\r\n";
+		ss << L"Source files located by installer:\r\n";
 		std::wstring srcAvrt = FindSourceFile(L"avrt.dll", false);
 		std::wstring srcRsAsio = FindSourceFile(L"RS_ASIO.dll", false);
 		std::wstring srcBridge = FindSourceFile(L"bridge64.exe", true);
-		ss << L"  avrt.dll      : " << (srcAvrt.empty() ? L"NÃO ENCONTRADO" : srcAvrt) << L"\r\n";
-		ss << L"  RS_ASIO.dll   : " << (srcRsAsio.empty() ? L"NÃO ENCONTRADO" : srcRsAsio) << L"\r\n";
-		ss << L"  bridge64.exe  : " << (srcBridge.empty() ? L"NÃO ENCONTRADO" : srcBridge) << L"\r\n";
+		ss << L"  avrt.dll      : " << (srcAvrt.empty() ? L"NOT FOUND" : srcAvrt) << L"\r\n";
+		ss << L"  RS_ASIO.dll   : " << (srcRsAsio.empty() ? L"NOT FOUND" : srcRsAsio) << L"\r\n";
+		ss << L"  bridge64.exe  : " << (srcBridge.empty() ? L"NOT FOUND" : srcBridge) << L"\r\n";
 
 		SetWindowTextW(g_hEditFilesStatus, ss.str().c_str());
 	}
@@ -516,7 +516,7 @@ namespace
 		if (gameDir.empty() || !DirExistsW(gameDir))
 		{
 			if (showFeedback)
-				MessageBoxW(g_hMainWnd, L"Selecione primeiro a pasta do jogo na aba Instalação.", L"RS_ASIO Setup", MB_ICONWARNING);
+				MessageBoxW(g_hMainWnd, L"Please select the game folder in the Installation tab first.", L"RS_ASIO Setup", MB_ICONWARNING);
 			return;
 		}
 		std::wstring iniPath = EnsureTrailingSlash(gameDir) + L"RS_ASIO.ini";
@@ -525,11 +525,11 @@ namespace
 		{
 			ApplyIniToControls(data);
 			if (showFeedback)
-				MessageBoxW(g_hMainWnd, L"RS_ASIO.ini carregado com sucesso.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+				MessageBoxW(g_hMainWnd, L"RS_ASIO.ini loaded successfully.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 		}
 		else if (showFeedback)
 		{
-			MessageBoxW(g_hMainWnd, L"RS_ASIO.ini ainda não existe nesta pasta. Use Salvar para criar um novo.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+			MessageBoxW(g_hMainWnd, L"RS_ASIO.ini does not exist in this folder yet. Click Save to create one.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 		}
 	}
 
@@ -542,7 +542,7 @@ namespace
 			DWORD opts = 0;
 			pDialog->GetOptions(&opts);
 			pDialog->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-			pDialog->SetTitle(L"Selecione a pasta do Rocksmith 2014");
+			pDialog->SetTitle(L"Select Rocksmith 2014 Folder");
 
 			if (SUCCEEDED(pDialog->Show(hOwner)))
 			{
@@ -568,7 +568,7 @@ namespace
 		std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
 		if (gameDir.empty() || !DirExistsW(gameDir))
 		{
-			MessageBoxW(g_hMainWnd, L"Selecione uma pasta de destino válida antes de instalar.", L"RS_ASIO Setup", MB_ICONWARNING);
+			MessageBoxW(g_hMainWnd, L"Please select a valid target folder before installing.", L"RS_ASIO Setup", MB_ICONWARNING);
 			return;
 		}
 
@@ -579,8 +579,8 @@ namespace
 		if (srcAvrt.empty() || srcRsAsio.empty() || srcBridge.empty())
 		{
 			MessageBoxW(g_hMainWnd,
-				L"Não foi possível encontrar todos os arquivos de origem (avrt.dll, RS_ASIO.dll, bridge64.exe).\n"
-				L"Compile a solução RS_ASIO.sln ou coloque os arquivos na mesma pasta do RS_ASIO_Setup.exe.",
+				L"Could not locate all required source files (avrt.dll, RS_ASIO.dll, bridge64.exe).\n"
+				L"Build RS_ASIO.sln or place those files next to RS_ASIO_Setup.exe.",
 				L"RS_ASIO Setup", MB_ICONERROR);
 			return;
 		}
@@ -590,7 +590,7 @@ namespace
 		{
 			if (!CopyFileW(src.c_str(), (dstDir + name).c_str(), FALSE))
 			{
-				std::wstring msg = L"Falha ao copiar " + name + L" (erro " + std::to_wstring(GetLastError()) + L").\nVerifique se o Rocksmith 2014 está fechado ou execute como Administrador.";
+				std::wstring msg = L"Failed to copy " + name + L" (error " + std::to_wstring(GetLastError()) + L").\nMake sure Rocksmith 2014 is closed or run as Administrator.";
 				MessageBoxW(g_hMainWnd, msg.c_str(), L"RS_ASIO Setup", MB_ICONERROR);
 				return false;
 			}
@@ -611,7 +611,7 @@ namespace
 		RefreshInstallStatus();
 		LoadIniFromSelectedGameDir(false);
 		MessageBoxW(g_hMainWnd,
-			L"Arquivos instalados com sucesso!\n\nAgora você pode ajustar o driver e o buffer na aba 'Configuração RS_ASIO.ini'.",
+			L"Files installed successfully!\n\nYou can now configure your driver and buffer size in the 'RS_ASIO.ini Configuration' tab.",
 			L"RS_ASIO Setup", MB_ICONINFORMATION);
 	}
 
@@ -622,8 +622,8 @@ namespace
 			return;
 
 		if (MessageBoxW(g_hMainWnd,
-			L"Deseja remover avrt.dll, RS_ASIO.dll e bridge64.exe da pasta do jogo?\n(Seu RS_ASIO.ini será preservado.)",
-			L"Confirmar desinstalação", MB_YESNO | MB_ICONQUESTION) != IDYES)
+			L"Remove avrt.dll, RS_ASIO.dll, and bridge64.exe from the game folder?\n(Your RS_ASIO.ini will be kept.)",
+			L"Confirm Uninstall", MB_YESNO | MB_ICONQUESTION) != IDYES)
 		{
 			return;
 		}
@@ -633,7 +633,7 @@ namespace
 		DeleteFileW((dstDir + L"RS_ASIO.dll").c_str());
 		DeleteFileW((dstDir + L"bridge64.exe").c_str());
 		RefreshInstallStatus();
-		MessageBoxW(g_hMainWnd, L"Arquivos removidos.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+		MessageBoxW(g_hMainWnd, L"Files removed.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 	}
 
 	void DoProbeSelectedDriver()
@@ -650,7 +650,7 @@ namespace
 		}
 		if (bridgeExe.empty())
 		{
-			MessageBoxW(g_hMainWnd, L"bridge64.exe não encontrado.", L"Testar Driver 64-bit", MB_ICONERROR);
+			MessageBoxW(g_hMainWnd, L"bridge64.exe not found.", L"Test 64-bit Driver", MB_ICONERROR);
 			return;
 		}
 
@@ -699,8 +699,8 @@ namespace
 		CloseHandle(hRead);
 
 		std::wstring wOut = AnsiToWide(output);
-		if (wOut.empty()) wOut = L"(Nenhuma saída recebida do bridge64.exe)";
-		MessageBoxW(g_hMainWnd, wOut.c_str(), L"Resultado do teste (bridge64.exe)", MB_ICONINFORMATION);
+		if (wOut.empty()) wOut = L"(No output received from bridge64.exe)";
+		MessageBoxW(g_hMainWnd, wOut.c_str(), L"Driver Probe Result (bridge64.exe)", MB_ICONINFORMATION);
 	}
 
 	void SetFontRecursive(HWND hWnd, HFONT hFont)
@@ -715,16 +715,16 @@ namespace
 
 	void CreateInstallPageControls(HWND hParent)
 	{
-		CreateWindowW(L"STATIC", L"Pasta do Rocksmith 2014 (onde fica Rocksmith2014.exe):",
+		CreateWindowW(L"STATIC", L"Rocksmith 2014 folder (containing Rocksmith2014.exe):",
 			WS_CHILD | WS_VISIBLE, 14, 14, 460, 20, hParent, nullptr, nullptr, nullptr);
 
 		g_hEditGamePath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
 			WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 14, 38, 390, 26, hParent, reinterpret_cast<HMENU>(IDC_EDIT_GAMEPATH), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Procurar...",
+		CreateWindowW(L"BUTTON", L"Browse...",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 412, 37, 92, 28, hParent, reinterpret_cast<HMENU>(IDC_BTN_BROWSE), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Auto-detectar",
+		CreateWindowW(L"BUTTON", L"Auto-detect",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 510, 37, 96, 28, hParent, reinterpret_cast<HMENU>(IDC_BTN_AUTODETECT), nullptr, nullptr);
 
 		g_hLblGameStatus = CreateWindowW(L"STATIC", L"",
@@ -734,26 +734,26 @@ namespace
 			WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | WS_VSCROLL,
 			14, 100, 592, 195, hParent, reinterpret_cast<HMENU>(IDC_EDIT_FILESSTATUS), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Instalar / Atualizar Arquivos",
+		CreateWindowW(L"BUTTON", L"Install / Update Files",
 			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 14, 310, 200, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_INSTALL), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Remover Arquivos",
+		CreateWindowW(L"BUTTON", L"Uninstall Files",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 224, 310, 135, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_UNINSTALL), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Abrir Pasta",
+		CreateWindowW(L"BUTTON", L"Open Folder",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 369, 310, 110, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_OPENFOLDER), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Ver Log",
+		CreateWindowW(L"BUTTON", L"View Log",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 489, 310, 117, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_OPENLOG), nullptr, nullptr);
 
-		CreateWindowW(L"BUTTON", L"Testar driver 64-bit (bridge64 --probe)",
+		CreateWindowW(L"BUTTON", L"Test 64-bit Driver (bridge64 --probe)",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 354, 270, 30, hParent, reinterpret_cast<HMENU>(IDC_BTN_PROBE), nullptr, nullptr);
 	}
 
 	void CreateConfigPageControls(HWND hParent)
 	{
-		// Section: Geral
-		CreateWindowW(L"BUTTON", L"Geral ([Config])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+		// Section: General
+		CreateWindowW(L"BUTTON", L"General ([Config])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
 			12, 8, 596, 56, hParent, nullptr, nullptr, nullptr);
 
 		g_hChkEnableAsio = CreateWindowW(L"BUTTON", L"EnableAsio", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
@@ -766,7 +766,7 @@ namespace
 			400, 30, 195, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_RATE441), nullptr, nullptr);
 
 		// Section: ASIO & Bridge64
-		CreateWindowW(L"BUTTON", L"ASIO e Ponte 64 bits ([Asio])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+		CreateWindowW(L"BUTTON", L"ASIO & 64-bit Bridge ([Asio])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
 			12, 72, 596, 116, hParent, nullptr, nullptr, nullptr);
 
 		CreateWindowW(L"STATIC", L"BufferSizeMode:", WS_CHILD | WS_VISIBLE, 24, 96, 105, 20, hParent, nullptr, nullptr, nullptr);
@@ -787,20 +787,20 @@ namespace
 		SendMessageW(g_hCmbResample, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Disabled"));
 		SendMessageW(g_hCmbResample, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Always"));
 
-		g_hChkBridge64 = CreateWindowW(L"BUTTON", L"EnableBridge64 (fallback automático p/ driver 64-bit)",
+		g_hChkBridge64 = CreateWindowW(L"BUTTON", L"EnableBridge64 (auto fallback to 64-bit driver)",
 			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 126, 330, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_BRIDGE64), nullptr, nullptr);
-		g_hChkForceBridge64 = CreateWindowW(L"BUTTON", L"ForceBridge64 (forçar x64)",
+		g_hChkForceBridge64 = CreateWindowW(L"BUTTON", L"ForceBridge64 (force x64)",
 			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 370, 126, 220, 22, hParent, reinterpret_cast<HMENU>(IDC_CHK_FORCEBRIDGE64), nullptr, nullptr);
 
-		CreateWindowW(L"STATIC", L"Bridge64Path (opcional):", WS_CHILD | WS_VISIBLE, 24, 156, 150, 20, hParent, nullptr, nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Bridge64Path (optional):", WS_CHILD | WS_VISIBLE, 24, 156, 150, 20, hParent, nullptr, nullptr, nullptr);
 		g_hEditBridgePath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
 			178, 153, 416, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_BRIDGEPATH), nullptr, nullptr);
 
-		// Section: Drivers & Canais
-		CreateWindowW(L"BUTTON", L"Drivers e Canais ([Asio.Output] / [Asio.Input.*])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+		// Section: Drivers & Channels
+		CreateWindowW(L"BUTTON", L"Drivers & Channels ([Asio.Output] / [Asio.Input.*])", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
 			12, 196, 596, 134, hParent, nullptr, nullptr, nullptr);
 
-		CreateWindowW(L"STATIC", L"Saída (Output):", WS_CHILD | WS_VISIBLE, 24, 222, 100, 20, hParent, nullptr, nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Output Driver:", WS_CHILD | WS_VISIBLE, 24, 222, 100, 20, hParent, nullptr, nullptr, nullptr);
 		g_hCmbOutDriver = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL,
 			128, 219, 250, 160, hParent, reinterpret_cast<HMENU>(IDC_CMB_OUTDRIVER), nullptr, nullptr);
 		CreateWindowW(L"STATIC", L"BaseCh:", WS_CHILD | WS_VISIBLE, 388, 222, 52, 20, hParent, nullptr, nullptr, nullptr);
@@ -810,7 +810,7 @@ namespace
 		g_hEditOutVol = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"100", WS_CHILD | WS_VISIBLE | ES_NUMBER,
 			536, 219, 58, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_OUTVOL), nullptr, nullptr);
 
-		CreateWindowW(L"STATIC", L"Entrada 0 (Guit):", WS_CHILD | WS_VISIBLE, 24, 256, 100, 20, hParent, nullptr, nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Input 0 (Guitar):", WS_CHILD | WS_VISIBLE, 24, 256, 100, 20, hParent, nullptr, nullptr, nullptr);
 		g_hCmbIn0Driver = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL,
 			128, 253, 250, 160, hParent, reinterpret_cast<HMENU>(IDC_CMB_IN0DRIVER), nullptr, nullptr);
 		CreateWindowW(L"STATIC", L"Channel:", WS_CHILD | WS_VISIBLE, 388, 256, 56, 20, hParent, nullptr, nullptr, nullptr);
@@ -818,7 +818,7 @@ namespace
 			446, 253, 42, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_IN0CH), nullptr, nullptr);
 		CreateWindowW(L"STATIC", L"(0=In1, 1=In2)", WS_CHILD | WS_VISIBLE, 496, 256, 100, 20, hParent, nullptr, nullptr, nullptr);
 
-		CreateWindowW(L"STATIC", L"Entrada 1 (Opc):", WS_CHILD | WS_VISIBLE, 24, 290, 100, 20, hParent, nullptr, nullptr, nullptr);
+		CreateWindowW(L"STATIC", L"Input 1 (Opt):", WS_CHILD | WS_VISIBLE, 24, 290, 100, 20, hParent, nullptr, nullptr, nullptr);
 		g_hCmbIn1Driver = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL,
 			128, 287, 250, 160, hParent, reinterpret_cast<HMENU>(IDC_CMB_IN1DRIVER), nullptr, nullptr);
 		CreateWindowW(L"STATIC", L"Channel:", WS_CHILD | WS_VISIBLE, 388, 290, 56, 20, hParent, nullptr, nullptr, nullptr);
@@ -826,11 +826,11 @@ namespace
 			446, 287, 42, 24, hParent, reinterpret_cast<HMENU>(IDC_EDIT_IN1CH), nullptr, nullptr);
 
 		// Bottom buttons
-		CreateWindowW(L"BUTTON", L"Salvar RS_ASIO.ini",
+		CreateWindowW(L"BUTTON", L"Save RS_ASIO.ini",
 			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 12, 342, 180, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_SAVEINI), nullptr, nullptr);
-		CreateWindowW(L"BUTTON", L"Recarregar do Jogo",
+		CreateWindowW(L"BUTTON", L"Reload from Game",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 202, 342, 160, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_LOADINI), nullptr, nullptr);
-		CreateWindowW(L"BUTTON", L"Atualizar Drivers ASIO",
+		CreateWindowW(L"BUTTON", L"Refresh ASIO Drivers",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 372, 342, 165, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_REFRESHDRV), nullptr, nullptr);
 	}
 
@@ -871,9 +871,9 @@ namespace
 
 				TCITEMW tie{};
 				tie.mask = TCIF_TEXT;
-				tie.pszText = const_cast<LPWSTR>(L"1. Instalação");
+				tie.pszText = const_cast<LPWSTR>(L"1. Installation");
 				TabCtrl_InsertItem(g_hTab, 0, &tie);
-				tie.pszText = const_cast<LPWSTR>(L"2. Configuração RS_ASIO.ini");
+				tie.pszText = const_cast<LPWSTR>(L"2. RS_ASIO.ini Configuration");
 				TabCtrl_InsertItem(g_hTab, 1, &tie);
 
 				RECT rcTab{};
@@ -973,7 +973,7 @@ namespace
 						}
 						else
 						{
-							MessageBoxW(hWnd, L"Rocksmith 2014 não foi encontrado automaticamente nos caminhos padrão.\nUse 'Procurar...' para selecionar a pasta manualmente.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+							MessageBoxW(hWnd, L"Rocksmith 2014 was not found in default paths.\nClick 'Browse...' to select the game folder manually.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 						}
 						break;
 					}
@@ -997,7 +997,7 @@ namespace
 						if (FileExistsW(logPath))
 							ShellExecuteW(hWnd, L"open", logPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 						else
-							MessageBoxW(hWnd, L"RS_ASIO-log.txt ainda não foi gerado. Abra o jogo uma vez primeiro.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+							MessageBoxW(hWnd, L"RS_ASIO-log.txt has not been generated yet. Launch the game once first.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 						break;
 					}
 					case IDC_BTN_PROBE:
@@ -1011,7 +1011,7 @@ namespace
 						std::wstring dir = TrimW(GetWindowTextWStr(g_hEditGamePath));
 						if (dir.empty() || !DirExistsW(dir))
 						{
-							MessageBoxW(hWnd, L"Selecione primeiro a pasta do jogo na aba '1. Instalação'.", L"RS_ASIO Setup", MB_ICONWARNING);
+							MessageBoxW(hWnd, L"Please select the game folder in the '1. Installation' tab first.", L"RS_ASIO Setup", MB_ICONWARNING);
 							break;
 						}
 						std::wstring iniPath = EnsureTrailingSlash(dir) + L"RS_ASIO.ini";
@@ -1019,17 +1019,17 @@ namespace
 						if (SaveIniFile(iniPath, data))
 						{
 							RefreshInstallStatus();
-							MessageBoxW(hWnd, L"RS_ASIO.ini salvo com sucesso!", L"RS_ASIO Setup", MB_ICONINFORMATION);
+							MessageBoxW(hWnd, L"RS_ASIO.ini saved successfully!", L"RS_ASIO Setup", MB_ICONINFORMATION);
 						}
 						else
 						{
-							MessageBoxW(hWnd, L"Falha ao salvar RS_ASIO.ini. Verifique permissões na pasta do jogo.", L"RS_ASIO Setup", MB_ICONERROR);
+							MessageBoxW(hWnd, L"Failed to save RS_ASIO.ini. Check folder permissions.", L"RS_ASIO Setup", MB_ICONERROR);
 						}
 						break;
 					}
 					case IDC_BTN_REFRESHDRV:
 						PopulateDriverCombos();
-						MessageBoxW(hWnd, L"Lista de drivers ASIO (32-bit e 64-bit) atualizada.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+						MessageBoxW(hWnd, L"ASIO driver list (32-bit and 64-bit) refreshed.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 						break;
 				}
 				return 0;
@@ -1079,7 +1079,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)
 	HWND hWnd = CreateWindowExW(
 		0,
 		L"RSAsioSetupMain",
-		L"RS_ASIO + Bridge64 — Instalador e Configurador",
+		L"RS_ASIO + Bridge64 - Installer & Configurator",
 		style,
 		CW_USEDEFAULT, CW_USEDEFAULT,
 		rc.right - rc.left, rc.bottom - rc.top,
