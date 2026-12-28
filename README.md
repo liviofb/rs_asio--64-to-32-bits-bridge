@@ -1,28 +1,78 @@
-# RS ASIO
+# RS ASIO — 64-to-32-bit ASIO Bridge
 
-This project aims to add ASIO support to `Rocksmith 2014 Edition - Remastered` in order to avoid issues with some WASAPI drivers.
-It patches game code at runtime to allow intervening in the process of WASAPI device enumeration so that we can inject our own fake WASAPI devices which internally use ASIO audio API.
+This fork of [mdias/rs_asio](https://github.com/mdias/rs_asio) adds an **embedded 32-to-64-bit ASIO bridge (`bridge64.exe`)** and a **native Windows GUI installer/configurator (`RS_ASIO_Setup.exe`)** to `Rocksmith 2014 Edition - Remastered`.
+
+Because Rocksmith 2014 is a 32-bit application, upstream RS ASIO cannot directly load 64-bit-only ASIO drivers (such as newer Focusrite drivers). This project solves that by embedding a low-latency IPC translator directly inside `RS_ASIO.dll` that launches and communicates with a 64-bit helper process (`bridge64.exe`) — **without modifying the Windows Registry**.
+
+## What's New in This Fork
+
+- **64-bit ASIO Driver Support (`bridge64.exe`):**
+  - Read-only discovery of 64-bit ASIO drivers from `HKLM\SOFTWARE\ASIO` (`KEY_WOW64_64KEY`).
+  - Automatic fallback to `bridge64.exe` when no 32-bit ASIO driver is found or fails to load (or forced via `ForceBridge64=1`).
+  - **Low-latency real-time audio path:** control RPCs over a Named Pipe and lock-free, zero-copy double-buffered audio exchange over Shared Memory (`CreateFileMapping`) + Windows Events, with **MMCSS `"Pro Audio"`** thread priority on both 32-bit and 64-bit sides.
+  - **Clean lifecycle:** `bridge64.exe` is bound to a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and a parent-PID watchdog so it always exits and releases your audio interface when the game closes.
+  - **CLI diagnostics:** run `bridge64.exe --list` to list 64-bit ASIO drivers or `bridge64.exe --probe "Focusrite USB ASIO"` to inspect sample rate, buffer sizes, and channels.
+- **Friendly GUI Installer & Configurator (`RS_ASIO_Setup.exe`):**
+  - **Tab 1 — Installation:** auto-detects or browses your Rocksmith 2014 folder, installs/updates/uninstalls `avrt.dll`, `RS_ASIO.dll`, and `bridge64.exe`, opens logs, and probes 64-bit drivers.
+  - **Tab 2 — `RS_ASIO.ini`:** edits all ASIO, channel, buffer, and Bridge64 settings with auto-detected 32-bit & 64-bit ASIO driver dropdowns and hover tooltips.
+  - **Tab 3 — `Rocksmith.ini (Audio)`:** edits only the `[Audio]` section of `Rocksmith.ini` (preserving graphics/other settings) with a one-click **Apply Recommended ASIO Preset** button.
 
 ## Other Languages
-[简体中文](README_CN.md) (Out of date)
+[简体中文](README_CN.md) (Upstream / Out of date)
 
-## How to use
+## How to Use
 
-- Copy the contents (`avrt.dll`, `RS_ASIO.dll`, `RS_ASIO.ini`) of [latest release](https://github.com/mdias/rs_asio/releases/latest) (zip archive release-xxx.zip) to the game folder.
-  - Only the Steam version of Rocksmith is currently supported. You can find local folder of a game by right clicking on a Rocksmith in your Steam library, and selecting menu "Manage" -> "Browse local files"
-- Modify the RS_ASIO.ini file to configure which ASIO driver to use, and which channels etc...
-- Look into [basic configuration guide](#basic-configuration-guide)
-- Make sure Rocksmith.ini is set to run with `ExclusiveMode=1` and `Win32UltraLowLatencyMode=1`. If in doubt, use default settings.
-- Make sure your game is set to use the RTC input instead of the microphone one. ([See this](https://github.com/mdias/rs_asio/issues/275#issuecomment-1120386256))
-- Make sure your interface clock is set to 48kHz. RS ASIO will try to request 48kHz mode, but your drivers may or may not allow this, so it might help setting it manually.
-- Make sure you're NOT using the NoCableLauncher or similar otherwise your instruments may not be detected properly.
-- Extra: An RS_ASIO-log.txt file is generated inside the game directory which may help discover your ASIO driver name and diagnose issues.
-    - IMPORTANT: Only 32-bit ASIO drivers will be detected!
-- Look into [list of knows issues](#known-issues) if you experience any problems
+### Option A: Using the GUI Installer (Recommended)
+
+1. Download the [latest release](https://github.com/liviofb/rs_asio--64-to-32-bits-bridge/releases/latest) zip archive and extract it anywhere.
+2. Run **`RS_ASIO_Setup.exe`**.
+3. In **`1. Installation`**, verify or browse to your Rocksmith 2014 folder (containing `Rocksmith2014.exe`) and click **Install / Update Files**.
+4. In **`2. RS_ASIO.ini`**, select your ASIO driver for **Output** and **Input 0 (Guitar)**, set your channel (`0` = Input 1, `1` = Input 2), and click **Save RS_ASIO.ini**.
+   - Default settings use `BufferSizeMode=custom`, `CustomBufferSize=144` (3.0 ms exact at 48 kHz — recommended for Focusrite interfaces on Windows 11), `EnableBridge64=1`, and `ForceBridge64=1`.
+5. In **`3. Rocksmith.ini (Audio)`**, click **Apply Recommended ASIO Preset** (`ExclusiveMode=1`, `Win32UltraLowLatencyMode=1`, `LatencyBuffer=4`) and click **Save Rocksmith.ini**.
+6. Launch Rocksmith 2014!
+
+### Option B: Manual Installation
+
+- Copy `avrt.dll`, `RS_ASIO.dll`, `bridge64.exe`, and `RS_ASIO.ini` from the [latest release](https://github.com/liviofb/rs_asio--64-to-32-bits-bridge/releases/latest) into your Rocksmith 2014 game folder.
+  - Only the Steam version of Rocksmith is currently supported. In Steam: right-click Rocksmith 2014 -> **Manage** -> **Browse local files**.
+- Edit `RS_ASIO.ini` to configure your ASIO driver, channels, and Bridge64 options:
+  ```ini
+  [Asio]
+  BufferSizeMode=custom
+  CustomBufferSize=144
+  ResamplingMode=Auto
+  EnableBridge64=1
+  ForceBridge64=1
+  Bridge64Path=
+  ```
+  - `EnableBridge64=1`: automatically falls back to `bridge64.exe` when no 32-bit ASIO driver is installed or fails to load.
+  - `ForceBridge64=1`: forces using the 64-bit ASIO driver via `bridge64.exe` even if a 32-bit driver is also installed.
+  - `Bridge64Path=`: optional custom path to `bridge64.exe` (defaults to `bridge64.exe` in the game folder).
+- Make sure `Rocksmith.ini` has `ExclusiveMode=1` and `Win32UltraLowLatencyMode=1`.
+- Make sure your game is set to use the **Real Tone Cable** input instead of Microphone. ([See this](https://github.com/mdias/rs_asio/issues/275#issuecomment-1120386256))
+- Make sure your interface clock is set to **48 kHz** (unless using `GameSampleRate44100=true`).
+- Make sure you're NOT using NoCableLauncher or similar tools, otherwise instruments may not be detected properly.
+- Check `RS_ASIO-log.txt` in the game folder to verify driver detection (both 32-bit and `x64 via bridge64` drivers are listed) and confirm `[bridge64 x64]` when using the 64-bit bridge.
+- Look into [list of known issues](#known-issues) if you experience any problems.
+
+### Building from Source
+
+Requires Visual Studio 2022 (with Desktop development with C++ / MSVC x86 & x64 toolsets):
+
+```powershell
+msbuild RS_ASIO.sln /p:Configuration=Release /p:Platform=x86
+```
+
+This builds all four binaries in one step:
+- `bin\Win32\Release\avrt.dll`
+- `bin\Win32\Release\RS_ASIO.dll`
+- `bin\Win32\Release\RS_ASIO_Setup.exe`
+- `bin\x64\Release\bridge64.exe`
 
 ### How to remove/uninstall
 
-- Remove the custom DLL files from the game folder.
+- Use **Uninstall Files** in `RS_ASIO_Setup.exe`, or delete `avrt.dll`, `RS_ASIO.dll`, and `bridge64.exe` from the game folder.
 
 ### Streaming while using RS ASIO
 
@@ -278,10 +328,10 @@ detected.
 - Your interface must support 48 kHz playback unless using `GameSampleRate44100=true` as described above.
 - Doesn't provide a way to open the ASIO control panel (please configure your interface elsewhere for now, if needed).
 - Will need a game reboot if ASIO settings are changed while the game is running (such as changing sample rate, sample type etc).
-- Some Focusrite devices have been reported to only output sound properly when using ASIO buffer sizes of 48, 96 or 192.
+- Some Focusrite devices have been reported to only work cleanly when using ASIO buffer sizes that are exact multiples of 48 samples at 48 kHz (e.g., `48`, `96`, `144`, or `192`). On Windows 11, `BufferSizeMode=host` or `CustomBufferSize=144` (3.0 ms exact) avoids periodic xruns and missing-input issues.
   - When `BufferSizeMode` is set to `driver` in `RS_ASIO.ini`'s `[Asio]` block, this only has to be set in the Focusrite Settings. When `BufferSizeMode` is set to `custom`, set `CustomBufferSize` to the same value.
   - Changing your windows audio settings to use `2-channel, 24 bit, 48000 Hz (Studio Quality)` format [seems to help with achieving lower buffer sizes](https://github.com/mdias/rs_asio/issues/411).
-- [According to reports](https://github.com/mdias/rs_asio/issues?q=label%3A%22no%2032-bit%20ASIO%20driver%22), newer Focusrite driver releases (after 4.102.4) no longer include 32 bit ASIO drivers required by RS ASIO. You can work around this by using software like voicemeeter to reroute audio to the normal 64 bit drivers.
+- Newer Focusrite (and other vendor) driver releases that only ship 64-bit ASIO drivers are supported in this fork via **`bridge64.exe`** (`EnableBridge64=1` in `RS_ASIO.ini`).
 - Some ESI ASIO drivers appear to get stuck when quitting Rocksmith, requiring unplugging the USB and plugging it again to be playable again.
 - Hardware hotplugging while the game is running won't be noticed by the game.
 - Game sometimes crash on exit with ASIO4ALL
