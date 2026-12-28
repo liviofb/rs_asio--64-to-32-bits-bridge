@@ -58,6 +58,20 @@ namespace
 		IDC_BTN_LOADINI = 318,
 		IDC_BTN_SAVEINI = 319,
 		IDC_BTN_REFRESHDRV = 320,
+
+		// Tab 2: Rocksmith.ini [Audio]
+		IDC_RS_CHK_EXCLUSIVE = 401,
+		IDC_RS_CHK_ULTRALOW = 402,
+		IDC_RS_CHK_MIC = 403,
+		IDC_RS_CHK_RTC = 404,
+		IDC_RS_CHK_WDM = 405,
+		IDC_RS_CHK_DSINK = 406,
+		IDC_RS_CHK_DUMPLOG = 407,
+		IDC_RS_EDIT_LATBUF = 408,
+		IDC_RS_EDIT_MAXOUTBUF = 409,
+		IDC_RS_BTN_PRESET = 410,
+		IDC_RS_BTN_SAVE = 411,
+		IDC_RS_BTN_LOAD = 412,
 	};
 
 	struct IniData
@@ -85,14 +99,29 @@ namespace
 		std::wstring in1Channel = L"1";
 	};
 
+	struct RocksmithAudioIni
+	{
+		bool exclusiveMode = true;
+		bool win32UltraLowLatencyMode = false;
+		bool enableMicrophone = false;
+		bool realToneCableOnly = false;
+		bool forceWdm = false;
+		bool forceDirectXSink = false;
+		bool dumpAudioLog = false;
+		std::wstring latencyBuffer = L"4";
+		std::wstring maxOutputBufferSize = L"0";
+	};
+
 	HFONT g_hFont = nullptr;
 	HFONT g_hFontBold = nullptr;
 	HWND g_hMainWnd = nullptr;
 	HWND g_hTab = nullptr;
 	HWND g_hPageInstall = nullptr;
 	HWND g_hPageConfig = nullptr;
+	HWND g_hPageRsAudio = nullptr;
 	HWND g_hTooltipInstall = nullptr;
 	HWND g_hTooltipConfig = nullptr;
+	HWND g_hTooltipRsAudio = nullptr;
 
 	// Tab 0 controls
 	HWND g_hEditGamePath = nullptr;
@@ -127,6 +156,20 @@ namespace
 	HWND g_hBtnSaveIni = nullptr;
 	HWND g_hBtnLoadIni = nullptr;
 	HWND g_hBtnRefreshDrv = nullptr;
+
+	// Tab 2 controls (Rocksmith.ini [Audio])
+	HWND g_hRsChkExclusive = nullptr;
+	HWND g_hRsChkUltraLow = nullptr;
+	HWND g_hRsChkMic = nullptr;
+	HWND g_hRsChkRtc = nullptr;
+	HWND g_hRsChkWdm = nullptr;
+	HWND g_hRsChkDSink = nullptr;
+	HWND g_hRsChkDumpLog = nullptr;
+	HWND g_hRsEditLatBuf = nullptr;
+	HWND g_hRsEditMaxOutBuf = nullptr;
+	HWND g_hRsBtnPreset = nullptr;
+	HWND g_hRsBtnSave = nullptr;
+	HWND g_hRsBtnLoad = nullptr;
 
 	std::wstring TrimW(const std::wstring& s)
 	{
@@ -405,6 +448,198 @@ namespace
 		  << "EnableRefCountHack=\n";
 
 		return f.good();
+	}
+
+	bool LoadRocksmithAudioIni(const std::wstring& path, RocksmithAudioIni& out)
+	{
+		std::ifstream f(path);
+		if (!f.is_open())
+			return false;
+
+		out = RocksmithAudioIni{};
+		std::string section;
+		std::string line;
+		while (std::getline(f, line))
+		{
+			std::string trimmed = TrimA(line);
+			if (trimmed.empty() || trimmed[0] == ';' || trimmed[0] == '#')
+				continue;
+			if (trimmed.front() == '[' && trimmed.back() == ']')
+			{
+				section = ToLowerA(trimmed.substr(1, trimmed.size() - 2));
+				continue;
+			}
+			if (section != "audio")
+				continue;
+
+			size_t eq = trimmed.find('=');
+			if (eq == std::string::npos)
+				continue;
+			std::string key = ToLowerA(TrimA(trimmed.substr(0, eq)));
+			std::string val = TrimA(trimmed.substr(eq + 1));
+
+			if (key == "exclusivemode") out.exclusiveMode = ParseBoolA(val, out.exclusiveMode);
+			else if (key == "win32ultralowlatencymode") out.win32UltraLowLatencyMode = ParseBoolA(val, out.win32UltraLowLatencyMode);
+			else if (key == "enablemicrophone") out.enableMicrophone = ParseBoolA(val, out.enableMicrophone);
+			else if (key == "realtonecableonly") out.realToneCableOnly = ParseBoolA(val, out.realToneCableOnly);
+			else if (key == "forcewdm") out.forceWdm = ParseBoolA(val, out.forceWdm);
+			else if (key == "forcedirectxsink") out.forceDirectXSink = ParseBoolA(val, out.forceDirectXSink);
+			else if (key == "dumpaudiolog") out.dumpAudioLog = ParseBoolA(val, out.dumpAudioLog);
+			else if (key == "latencybuffer" && !val.empty()) out.latencyBuffer = AnsiToWide(val);
+			else if (key == "maxoutputbuffersize" && !val.empty()) out.maxOutputBufferSize = AnsiToWide(val);
+		}
+		return true;
+	}
+
+	// Updates only the [Audio] section keys in Rocksmith.ini while preserving all other sections and keys
+	bool SaveRocksmithAudioIni(const std::wstring& path, const RocksmithAudioIni& data)
+	{
+		std::vector<std::string> lines;
+		{
+			std::ifstream in(path);
+			std::string line;
+			while (std::getline(in, line))
+			{
+				if (!line.empty() && line.back() == '\r')
+					line.pop_back();
+				lines.push_back(line);
+			}
+		}
+
+		struct KeyVal { const char* key; const char* keyLower; std::string val; bool written; };
+		std::vector<KeyVal> kv = {
+			{ "EnableMicrophone", "enablemicrophone", data.enableMicrophone ? "1" : "0", false },
+			{ "ExclusiveMode", "exclusivemode", data.exclusiveMode ? "1" : "0", false },
+			{ "LatencyBuffer", "latencybuffer", WideToAnsi(data.latencyBuffer.empty() ? L"4" : data.latencyBuffer), false },
+			{ "ForceWDM", "forcewdm", data.forceWdm ? "1" : "0", false },
+			{ "ForceDirectXSink", "forcedirectxsink", data.forceDirectXSink ? "1" : "0", false },
+			{ "Win32UltraLowLatencyMode", "win32ultralowlatencymode", data.win32UltraLowLatencyMode ? "1" : "0", false },
+			{ "DumpAudioLog", "dumpaudiolog", data.dumpAudioLog ? "1" : "0", false },
+			{ "MaxOutputBufferSize", "maxoutputbuffersize", WideToAnsi(data.maxOutputBufferSize.empty() ? L"0" : data.maxOutputBufferSize), false },
+			{ "RealToneCableOnly", "realtonecableonly", data.realToneCableOnly ? "1" : "0", false },
+		};
+
+		std::vector<std::string> outLines;
+		bool inAudio = false;
+		bool sawAudioSection = false;
+
+		auto flushMissing = [&]()
+		{
+			for (auto& item : kv)
+			{
+				if (!item.written)
+				{
+					outLines.push_back(std::string(item.key) + "=" + item.val);
+					item.written = true;
+				}
+			}
+		};
+
+		for (const auto& line : lines)
+		{
+			std::string trimmed = TrimA(line);
+			if (!trimmed.empty() && trimmed.front() == '[' && trimmed.back() == ']')
+			{
+				if (inAudio)
+					flushMissing();
+				std::string sec = ToLowerA(trimmed.substr(1, trimmed.size() - 2));
+				inAudio = (sec == "audio");
+				if (inAudio) sawAudioSection = true;
+				outLines.push_back(line);
+				continue;
+			}
+
+			if (inAudio)
+			{
+				size_t eq = trimmed.find('=');
+				if (eq != std::string::npos)
+				{
+					std::string k = ToLowerA(TrimA(trimmed.substr(0, eq)));
+					bool matched = false;
+					for (auto& item : kv)
+					{
+						if (k == item.keyLower)
+						{
+							outLines.push_back(std::string(item.key) + "=" + item.val);
+							item.written = true;
+							matched = true;
+							break;
+						}
+					}
+					if (matched)
+						continue;
+				}
+			}
+			outLines.push_back(line);
+		}
+
+		if (inAudio)
+		{
+			flushMissing();
+		}
+		else if (!sawAudioSection)
+		{
+			outLines.push_back("[Audio]");
+			flushMissing();
+		}
+
+		std::ofstream out(path, std::ios::out | std::ios::trunc);
+		if (!out.is_open())
+			return false;
+		for (const auto& l : outLines)
+			out << l << "\n";
+		return out.good();
+	}
+
+	void ApplyRsAudioToControls(const RocksmithAudioIni& d)
+	{
+		SendMessageW(g_hRsChkExclusive, BM_SETCHECK, d.exclusiveMode ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hRsChkUltraLow, BM_SETCHECK, d.win32UltraLowLatencyMode ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hRsChkMic, BM_SETCHECK, d.enableMicrophone ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hRsChkRtc, BM_SETCHECK, d.realToneCableOnly ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hRsChkWdm, BM_SETCHECK, d.forceWdm ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hRsChkDSink, BM_SETCHECK, d.forceDirectXSink ? BST_CHECKED : BST_UNCHECKED, 0);
+		SendMessageW(g_hRsChkDumpLog, BM_SETCHECK, d.dumpAudioLog ? BST_CHECKED : BST_UNCHECKED, 0);
+		SetWindowTextW(g_hRsEditLatBuf, d.latencyBuffer.c_str());
+		SetWindowTextW(g_hRsEditMaxOutBuf, d.maxOutputBufferSize.c_str());
+	}
+
+	RocksmithAudioIni ReadRsAudioFromControls()
+	{
+		RocksmithAudioIni d;
+		d.exclusiveMode = (SendMessageW(g_hRsChkExclusive, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.win32UltraLowLatencyMode = (SendMessageW(g_hRsChkUltraLow, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.enableMicrophone = (SendMessageW(g_hRsChkMic, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.realToneCableOnly = (SendMessageW(g_hRsChkRtc, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.forceWdm = (SendMessageW(g_hRsChkWdm, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.forceDirectXSink = (SendMessageW(g_hRsChkDSink, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.dumpAudioLog = (SendMessageW(g_hRsChkDumpLog, BM_GETCHECK, 0, 0) == BST_CHECKED);
+		d.latencyBuffer = TrimW(GetWindowTextWStr(g_hRsEditLatBuf));
+		d.maxOutputBufferSize = TrimW(GetWindowTextWStr(g_hRsEditMaxOutBuf));
+		return d;
+	}
+
+	void LoadRsAudioFromSelectedGameDir(bool showFeedback)
+	{
+		std::wstring gameDir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+		if (gameDir.empty() || !DirExistsW(gameDir))
+		{
+			if (showFeedback)
+				MessageBoxW(g_hMainWnd, L"Please select the game folder in the '1. Installation' tab first.", L"RS_ASIO Setup", MB_ICONWARNING);
+			return;
+		}
+		std::wstring iniPath = EnsureTrailingSlash(gameDir) + L"Rocksmith.ini";
+		RocksmithAudioIni data;
+		if (LoadRocksmithAudioIni(iniPath, data))
+		{
+			ApplyRsAudioToControls(data);
+			if (showFeedback)
+				MessageBoxW(g_hMainWnd, L"Rocksmith.ini [Audio] loaded successfully.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+		}
+		else if (showFeedback)
+		{
+			MessageBoxW(g_hMainWnd, L"Rocksmith.ini not found in this folder yet. Launch the game once or click Save to create one.", L"RS_ASIO Setup", MB_ICONINFORMATION);
+		}
 	}
 
 	void ApplyIniToControls(const IniData& d)
@@ -928,6 +1163,65 @@ namespace
 		AddTooltipToControl(g_hTooltipConfig, g_hBtnRefreshDrv, L"Re-scan Windows Registry (both 32-bit and 64-bit) for installed ASIO drivers.");
 	}
 
+	void CreateRsAudioPageControls(HWND hParent)
+	{
+		CreateWindowW(L"BUTTON", L"Rocksmith.ini — [Audio] Engine Settings", WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+			12, 8, 596, 224, hParent, nullptr, nullptr, nullptr);
+
+		g_hRsChkExclusive = CreateWindowW(L"BUTTON", L"ExclusiveMode (recommended: ON)",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 34, 260, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_EXCLUSIVE), nullptr, nullptr);
+		g_hRsChkUltraLow = CreateWindowW(L"BUTTON", L"Win32UltraLowLatencyMode (recommended: OFF)",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 296, 34, 296, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_ULTRALOW), nullptr, nullptr);
+
+		g_hRsChkMic = CreateWindowW(L"BUTTON", L"EnableMicrophone",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 66, 170, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_MIC), nullptr, nullptr);
+		g_hRsChkRtc = CreateWindowW(L"BUTTON", L"RealToneCableOnly",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 210, 66, 170, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_RTC), nullptr, nullptr);
+		g_hRsChkDumpLog = CreateWindowW(L"BUTTON", L"DumpAudioLog",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 396, 66, 160, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_DUMPLOG), nullptr, nullptr);
+
+		g_hRsChkWdm = CreateWindowW(L"BUTTON", L"ForceWDM (recommended: OFF)",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 98, 250, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_WDM), nullptr, nullptr);
+		g_hRsChkDSink = CreateWindowW(L"BUTTON", L"ForceDirectXSink (recommended: OFF)",
+			WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 296, 98, 280, 22, hParent, reinterpret_cast<HMENU>(IDC_RS_CHK_DSINK), nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"LatencyBuffer (1-16, rec. 4):", WS_CHILD | WS_VISIBLE,
+			24, 138, 175, 20, hParent, nullptr, nullptr, nullptr);
+		g_hRsEditLatBuf = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"4", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			205, 135, 60, 24, hParent, reinterpret_cast<HMENU>(IDC_RS_EDIT_LATBUF), nullptr, nullptr);
+
+		CreateWindowW(L"STATIC", L"MaxOutputBufferSize (rec. 0):", WS_CHILD | WS_VISIBLE,
+			296, 138, 185, 20, hParent, nullptr, nullptr, nullptr);
+		g_hRsEditMaxOutBuf = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"0", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+			486, 135, 70, 24, hParent, reinterpret_cast<HMENU>(IDC_RS_EDIT_MAXOUTBUF), nullptr, nullptr);
+
+		CreateWindowW(L"STATIC",
+			L"Tip: Only the [Audio] section of Rocksmith.ini is modified; all video/graphics and other settings are preserved.",
+			WS_CHILD | WS_VISIBLE, 24, 176, 568, 40, hParent, nullptr, nullptr, nullptr);
+
+		g_hRsBtnPreset = CreateWindowW(L"BUTTON", L"Apply Recommended ASIO Preset",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 12, 246, 235, 34, hParent, reinterpret_cast<HMENU>(IDC_RS_BTN_PRESET), nullptr, nullptr);
+
+		g_hRsBtnSave = CreateWindowW(L"BUTTON", L"Save Rocksmith.ini",
+			WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 12, 294, 180, 34, hParent, reinterpret_cast<HMENU>(IDC_RS_BTN_SAVE), nullptr, nullptr);
+		g_hRsBtnLoad = CreateWindowW(L"BUTTON", L"Reload from Game",
+			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 202, 294, 160, 34, hParent, reinterpret_cast<HMENU>(IDC_RS_BTN_LOAD), nullptr, nullptr);
+
+		g_hTooltipRsAudio = CreateTooltipControl(hParent);
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkExclusive, L"Enables WASAPI/ASIO exclusive audio mode in Rocksmith 2014. Required (ON) for RS_ASIO.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkUltraLow, L"When ON, forces an ultra-tight audio loop that frequently causes static, crackling, and xruns with RS_ASIO. Keep OFF (0) for clean ASIO audio.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkMic, L"Enables microphone input mode in Rocksmith. Leave OFF unless you configured [Asio.Input.Mic] in RS_ASIO.ini.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkRtc, L"Restricts input to the official Ubisoft Real Tone Cable only. Keep OFF (0) when using an ASIO audio interface.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkWdm, L"Forces legacy WDM audio backend instead of WASAPI/ASIO. Must be OFF (0) for RS_ASIO to work.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkDSink, L"Forces legacy DirectSound output. Must be OFF (0) for RS_ASIO to work.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsChkDumpLog, L"Makes Rocksmith write verbose internal audio logs. Usually OFF (0) unless troubleshooting.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsEditLatBuf, L"Number of internal engine audio buffers (default 4). Lower values (e.g. 2) slightly reduce latency but can cause crackling/xruns if too low.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsEditMaxOutBuf, L"Caps Rocksmith's output buffer size in frames. Keep 0 (automatic) so RS_ASIO controls the buffer size cleanly.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnPreset, L"Sets ExclusiveMode=1, Win32UltraLowLatencyMode=0, EnableMicrophone=0, LatencyBuffer=4, RealToneCableOnly=0, ForceWDM=0, ForceDirectXSink=0, MaxOutputBufferSize=0.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnSave, L"Saves the [Audio] section into Rocksmith.ini inside the selected game folder without altering graphics/other sections.");
+		AddTooltipToControl(g_hTooltipRsAudio, g_hRsBtnLoad, L"Reloads [Audio] settings from Rocksmith.ini in the selected game folder.");
+	}
+
 	LRESULT CALLBACK PageWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	{
 		switch (msg)
@@ -967,8 +1261,10 @@ namespace
 				tie.mask = TCIF_TEXT;
 				tie.pszText = const_cast<LPWSTR>(L"1. Installation");
 				TabCtrl_InsertItem(g_hTab, 0, &tie);
-				tie.pszText = const_cast<LPWSTR>(L"2. RS_ASIO.ini Configuration");
+				tie.pszText = const_cast<LPWSTR>(L"2. RS_ASIO.ini");
 				TabCtrl_InsertItem(g_hTab, 1, &tie);
+				tie.pszText = const_cast<LPWSTR>(L"3. Rocksmith.ini (Audio)");
+				TabCtrl_InsertItem(g_hTab, 2, &tie);
 
 				RECT rcTab{};
 				GetClientRect(g_hTab, &rcTab);
@@ -982,11 +1278,17 @@ namespace
 					WS_CHILD,
 					10 + rcTab.left, 10 + rcTab.top, rcTab.right - rcTab.left, rcTab.bottom - rcTab.top,
 					hWnd, nullptr, nullptr, nullptr);
+				g_hPageRsAudio = CreateWindowExW(0, L"RSAsioSetupPage", L"",
+					WS_CHILD,
+					10 + rcTab.left, 10 + rcTab.top, rcTab.right - rcTab.left, rcTab.bottom - rcTab.top,
+					hWnd, nullptr, nullptr, nullptr);
 
 				CreateInstallPageControls(g_hPageInstall);
 				CreateConfigPageControls(g_hPageConfig);
+				CreateRsAudioPageControls(g_hPageRsAudio);
 				SetFontRecursive(g_hPageInstall, g_hFont);
 				SetFontRecursive(g_hPageConfig, g_hFont);
+				SetFontRecursive(g_hPageRsAudio, g_hFont);
 
 				PopulateDriverCombos();
 
@@ -1009,12 +1311,14 @@ namespace
 					defaults.in0Driver = preferred;
 				}
 				ApplyIniToControls(defaults);
+				ApplyRsAudioToControls(RocksmithAudioIni{});
 
 				std::wstring detected = AutoDetectRocksmithFolder();
 				if (!detected.empty())
 				{
 					SetWindowTextW(g_hEditGamePath, detected.c_str());
 					LoadIniFromSelectedGameDir(false);
+					LoadRsAudioFromSelectedGameDir(false);
 				}
 				RefreshInstallStatus();
 				return 0;
@@ -1028,6 +1332,7 @@ namespace
 					int sel = TabCtrl_GetCurSel(g_hTab);
 					ShowWindow(g_hPageInstall, sel == 0 ? SW_SHOW : SW_HIDE);
 					ShowWindow(g_hPageConfig, sel == 1 ? SW_SHOW : SW_HIDE);
+					ShowWindow(g_hPageRsAudio, sel == 2 ? SW_SHOW : SW_HIDE);
 				}
 				return 0;
 			}
@@ -1053,6 +1358,7 @@ namespace
 							SetWindowTextW(g_hEditGamePath, folder.c_str());
 							RefreshInstallStatus();
 							LoadIniFromSelectedGameDir(false);
+							LoadRsAudioFromSelectedGameDir(false);
 						}
 						break;
 					}
@@ -1064,6 +1370,7 @@ namespace
 							SetWindowTextW(g_hEditGamePath, folder.c_str());
 							RefreshInstallStatus();
 							LoadIniFromSelectedGameDir(false);
+							LoadRsAudioFromSelectedGameDir(false);
 						}
 						else
 						{
@@ -1125,6 +1432,44 @@ namespace
 						PopulateDriverCombos();
 						MessageBoxW(hWnd, L"ASIO driver list (32-bit and 64-bit) refreshed.", L"RS_ASIO Setup", MB_ICONINFORMATION);
 						break;
+					case IDC_RS_BTN_PRESET:
+					{
+						RocksmithAudioIni rec;
+						rec.exclusiveMode = true;
+						rec.win32UltraLowLatencyMode = false;
+						rec.enableMicrophone = false;
+						rec.realToneCableOnly = false;
+						rec.forceWdm = false;
+						rec.forceDirectXSink = false;
+						rec.dumpAudioLog = false;
+						rec.latencyBuffer = L"4";
+						rec.maxOutputBufferSize = L"0";
+						ApplyRsAudioToControls(rec);
+						break;
+					}
+					case IDC_RS_BTN_LOAD:
+						LoadRsAudioFromSelectedGameDir(true);
+						break;
+					case IDC_RS_BTN_SAVE:
+					{
+						std::wstring dir = TrimW(GetWindowTextWStr(g_hEditGamePath));
+						if (dir.empty() || !DirExistsW(dir))
+						{
+							MessageBoxW(hWnd, L"Please select the game folder in the '1. Installation' tab first.", L"RS_ASIO Setup", MB_ICONWARNING);
+							break;
+						}
+						std::wstring iniPath = EnsureTrailingSlash(dir) + L"Rocksmith.ini";
+						RocksmithAudioIni data = ReadRsAudioFromControls();
+						if (SaveRocksmithAudioIni(iniPath, data))
+						{
+							MessageBoxW(hWnd, L"Rocksmith.ini [Audio] section saved successfully!", L"RS_ASIO Setup", MB_ICONINFORMATION);
+						}
+						else
+						{
+							MessageBoxW(hWnd, L"Failed to save Rocksmith.ini. Check folder permissions.", L"RS_ASIO Setup", MB_ICONERROR);
+						}
+						break;
+					}
 				}
 				return 0;
 			}
