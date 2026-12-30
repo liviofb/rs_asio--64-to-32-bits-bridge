@@ -285,6 +285,15 @@ namespace
 
 	std::wstring AutoDetectRocksmithFolder()
 	{
+		// 1. If RS_ASIO_Setup.exe is already inside the game folder, use it first
+		std::wstring exeDir = GetExeDir();
+		if (FileExistsW(exeDir + L"Rocksmith2014.exe"))
+		{
+			if (!exeDir.empty() && (exeDir.back() == L'\\' || exeDir.back() == L'/'))
+				exeDir.pop_back();
+			return exeDir;
+		}
+
 		const std::vector<std::wstring> candidates = {
 			L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Rocksmith2014",
 			L"C:\\Program Files\\Steam\\steamapps\\common\\Rocksmith2014",
@@ -642,6 +651,36 @@ namespace
 		}
 	}
 
+	constexpr const wchar_t* kOutDisabledLabel = L"(Disabled - use WASAPI)";
+	constexpr const wchar_t* kInDisabledLabel = L"(Disabled)";
+
+	std::wstring NormalizeDriverComboValue(const std::wstring& raw)
+	{
+		std::wstring t = TrimW(raw);
+		if (t.empty() || t == kOutDisabledLabel || t == kInDisabledLabel)
+			return {};
+		return t;
+	}
+
+	void SetCueBannerW(HWND hTarget, const wchar_t* hint)
+	{
+		if (!hTarget || !hint) return;
+		wchar_t clsName[32] = {};
+		if (GetClassNameW(hTarget, clsName, _countof(clsName)) > 0 && _wcsicmp(clsName, L"ComboBox") == 0)
+		{
+			COMBOBOXINFO cbi{};
+			cbi.cbSize = sizeof(cbi);
+			if (GetComboBoxInfo(hTarget, &cbi) && cbi.hwndItem && cbi.hwndItem != hTarget)
+			{
+				SendMessageW(cbi.hwndItem, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(hint));
+			}
+		}
+		else
+		{
+			SendMessageW(hTarget, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(hint));
+		}
+	}
+
 	void ApplyIniToControls(const IniData& d)
 	{
 		SendMessageW(g_hChkEnableAsio, BM_SETCHECK, d.enableAsio ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -666,14 +705,14 @@ namespace
 		SendMessageW(g_hChkForceBridge64, BM_SETCHECK, d.forceBridge64 ? BST_CHECKED : BST_UNCHECKED, 0);
 		SetWindowTextW(g_hEditBridgePath, d.bridge64Path.c_str());
 
-		SetWindowTextW(g_hCmbOutDriver, d.outDriver.c_str());
+		SetWindowTextW(g_hCmbOutDriver, d.outDriver.empty() ? kOutDisabledLabel : d.outDriver.c_str());
 		SetWindowTextW(g_hEditOutCh, d.outBaseChannel.c_str());
 		SetWindowTextW(g_hEditOutVol, d.outMasterVol.c_str());
 
-		SetWindowTextW(g_hCmbIn0Driver, d.in0Driver.c_str());
+		SetWindowTextW(g_hCmbIn0Driver, d.in0Driver.empty() ? kInDisabledLabel : d.in0Driver.c_str());
 		SetWindowTextW(g_hEditIn0Ch, d.in0Channel.c_str());
 
-		SetWindowTextW(g_hCmbIn1Driver, d.in1Driver.c_str());
+		SetWindowTextW(g_hCmbIn1Driver, d.in1Driver.empty() ? kInDisabledLabel : d.in1Driver.c_str());
 		SetWindowTextW(g_hEditIn1Ch, d.in1Channel.c_str());
 	}
 
@@ -693,14 +732,14 @@ namespace
 		d.forceBridge64 = (SendMessageW(g_hChkForceBridge64, BM_GETCHECK, 0, 0) == BST_CHECKED);
 		d.bridge64Path = TrimW(GetWindowTextWStr(g_hEditBridgePath));
 
-		d.outDriver = TrimW(GetWindowTextWStr(g_hCmbOutDriver));
+		d.outDriver = NormalizeDriverComboValue(GetWindowTextWStr(g_hCmbOutDriver));
 		d.outBaseChannel = TrimW(GetWindowTextWStr(g_hEditOutCh));
 		d.outMasterVol = TrimW(GetWindowTextWStr(g_hEditOutVol));
 
-		d.in0Driver = TrimW(GetWindowTextWStr(g_hCmbIn0Driver));
+		d.in0Driver = NormalizeDriverComboValue(GetWindowTextWStr(g_hCmbIn0Driver));
 		d.in0Channel = TrimW(GetWindowTextWStr(g_hEditIn0Ch));
 
-		d.in1Driver = TrimW(GetWindowTextWStr(g_hCmbIn1Driver));
+		d.in1Driver = NormalizeDriverComboValue(GetWindowTextWStr(g_hCmbIn1Driver));
 		d.in1Channel = TrimW(GetWindowTextWStr(g_hEditIn1Ch));
 		return d;
 	}
@@ -708,17 +747,22 @@ namespace
 	void PopulateDriverCombos()
 	{
 		auto drivers = EnumerateAllAsioDriverNames();
-		HWND combos[3] = { g_hCmbOutDriver, g_hCmbIn0Driver, g_hCmbIn1Driver };
-		for (HWND h : combos)
+		struct ComboSpec { HWND h; const wchar_t* disabledLabel; };
+		ComboSpec combos[3] = {
+			{ g_hCmbOutDriver, kOutDisabledLabel },
+			{ g_hCmbIn0Driver, kInDisabledLabel },
+			{ g_hCmbIn1Driver, kInDisabledLabel },
+		};
+		for (const auto& c : combos)
 		{
-			std::wstring cur = GetWindowTextWStr(h);
-			SendMessageW(h, CB_RESETCONTENT, 0, 0);
-			SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L""));
+			std::wstring cur = GetWindowTextWStr(c.h);
+			SendMessageW(c.h, CB_RESETCONTENT, 0, 0);
+			SendMessageW(c.h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(c.disabledLabel));
 			for (const auto& name : drivers)
 			{
-				SendMessageW(h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+				SendMessageW(c.h, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
 			}
-			SetWindowTextW(h, cur.c_str());
+			SetWindowTextW(c.h, cur.empty() ? c.disabledLabel : cur.c_str());
 		}
 	}
 
@@ -740,10 +784,11 @@ namespace
 				: L"Warning: Rocksmith2014.exe was not found in this folder (check path).");
 
 			ss << L"Files in game folder:\r\n";
-			ss << L"  avrt.dll      : " << (FileExistsW(slashDir + L"avrt.dll") ? L"Installed" : L"Not installed") << L"\r\n";
-			ss << L"  RS_ASIO.dll   : " << (FileExistsW(slashDir + L"RS_ASIO.dll") ? L"Installed" : L"Not installed") << L"\r\n";
-			ss << L"  bridge64.exe  : " << (FileExistsW(slashDir + L"bridge64.exe") ? L"Installed" : L"Not installed") << L"\r\n";
-			ss << L"  RS_ASIO.ini   : " << (FileExistsW(slashDir + L"RS_ASIO.ini") ? L"Present" : L"Not found") << L"\r\n\r\n";
+			ss << L"  avrt.dll           : " << (FileExistsW(slashDir + L"avrt.dll") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  RS_ASIO.dll        : " << (FileExistsW(slashDir + L"RS_ASIO.dll") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  bridge64.exe       : " << (FileExistsW(slashDir + L"bridge64.exe") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  RS_ASIO_Setup.exe  : " << (FileExistsW(slashDir + L"RS_ASIO_Setup.exe") ? L"Installed" : L"Not installed") << L"\r\n";
+			ss << L"  RS_ASIO.ini        : " << (FileExistsW(slashDir + L"RS_ASIO.ini") ? L"Present" : L"Not found") << L"\r\n\r\n";
 		}
 
 		ss << L"Source files located by installer:\r\n";
@@ -848,6 +893,18 @@ namespace
 		if (!copyOne(srcRsAsio, L"RS_ASIO.dll")) return;
 		if (!copyOne(srcBridge, L"bridge64.exe")) return;
 
+		// Also copy RS_ASIO_Setup.exe into the game folder for easy future edits (skip if already running from there)
+		wchar_t selfPathBuf[MAX_PATH] = {};
+		if (GetModuleFileNameW(nullptr, selfPathBuf, MAX_PATH) > 0)
+		{
+			std::wstring selfPath = selfPathBuf;
+			std::wstring setupDst = dstDir + L"RS_ASIO_Setup.exe";
+			if (_wcsicmp(selfPath.c_str(), setupDst.c_str()) != 0)
+			{
+				CopyFileW(selfPath.c_str(), setupDst.c_str(), FALSE);
+			}
+		}
+
 		std::wstring iniDst = dstDir + L"RS_ASIO.ini";
 		if (!FileExistsW(iniDst))
 		{
@@ -858,7 +915,7 @@ namespace
 		RefreshInstallStatus();
 		LoadIniFromSelectedGameDir(false);
 		MessageBoxW(g_hMainWnd,
-			L"Files installed successfully!\n\nYou can now configure your driver and buffer size in the 'RS_ASIO.ini Configuration' tab.",
+			L"Files installed successfully (including RS_ASIO_Setup.exe in the game folder)!\n\nYou can now configure your driver and buffer size in the '2. RS_ASIO.ini' tab.",
 			L"RS_ASIO Setup", MB_ICONINFORMATION);
 	}
 
@@ -901,7 +958,9 @@ namespace
 			return;
 		}
 
-		std::wstring drv = TrimW(GetWindowTextWStr(g_hCmbOutDriver));
+		std::wstring drv = NormalizeDriverComboValue(GetWindowTextWStr(g_hCmbOutDriver));
+		if (drv.empty())
+			drv = NormalizeDriverComboValue(GetWindowTextWStr(g_hCmbIn0Driver));
 		std::wstring cmd = drv.empty()
 			? (L"\"" + bridgeExe + L"\" --list")
 			: (L"\"" + bridgeExe + L"\" --probe \"" + drv + L"\"");
@@ -1046,10 +1105,11 @@ namespace
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 354, 270, 30, hParent, reinterpret_cast<HMENU>(IDC_BTN_PROBE), nullptr, nullptr);
 
 		g_hTooltipInstall = CreateTooltipControl(hParent);
+		SetCueBannerW(g_hEditGamePath, L"e.g. C:\\Program Files (x86)\\Steam\\steamapps\\common\\Rocksmith2014");
 		AddTooltipToControl(g_hTooltipInstall, g_hEditGamePath, L"Path to your Rocksmith 2014 installation directory (the folder containing Rocksmith2014.exe).");
 		AddTooltipToControl(g_hTooltipInstall, g_hBtnBrowse, L"Manually choose your Rocksmith 2014 folder.");
 		AddTooltipToControl(g_hTooltipInstall, g_hBtnAutoDetect, L"Scan common Steam and Games directories for Rocksmith2014.exe.");
-		AddTooltipToControl(g_hTooltipInstall, g_hBtnInstall, L"Copies avrt.dll, RS_ASIO.dll, and bridge64.exe into the game folder. Creates RS_ASIO.ini if missing (never overwrites an existing one).");
+		AddTooltipToControl(g_hTooltipInstall, g_hBtnInstall, L"Copies avrt.dll, RS_ASIO.dll, bridge64.exe, and RS_ASIO_Setup.exe into the game folder. Creates RS_ASIO.ini if missing (never overwrites an existing one).");
 		AddTooltipToControl(g_hTooltipInstall, g_hBtnUninstall, L"Removes avrt.dll, RS_ASIO.dll, and bridge64.exe from the game folder while keeping your RS_ASIO.ini.");
 		AddTooltipToControl(g_hTooltipInstall, g_hBtnOpenFolder, L"Open the selected Rocksmith 2014 folder in Windows Explorer.");
 		AddTooltipToControl(g_hTooltipInstall, g_hBtnOpenLog, L"Open RS_ASIO-log.txt to check driver initialization and bridge64 status.");
@@ -1139,7 +1199,13 @@ namespace
 		g_hBtnRefreshDrv = CreateWindowW(L"BUTTON", L"Refresh ASIO Drivers",
 			WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 372, 342, 165, 34, hParent, reinterpret_cast<HMENU>(IDC_BTN_REFRESHDRV), nullptr, nullptr);
 
-		// Hover tooltips for all configuration options
+		// Hover tooltips & placeholder hints for all configuration options
+		SetCueBannerW(g_hEditCustomBuf, L"144");
+		SetCueBannerW(g_hEditBridgePath, L"Default: bridge64.exe in game folder");
+		SetCueBannerW(g_hCmbOutDriver, L"Select ASIO driver or (Disabled - use WASAPI)");
+		SetCueBannerW(g_hCmbIn0Driver, L"Select ASIO driver for Player 1 guitar");
+		SetCueBannerW(g_hCmbIn1Driver, L"Optional - Player 2 ASIO driver");
+		SetCueBannerW(g_hEditIn1Ch, L"Opt");
 		g_hTooltipConfig = CreateTooltipControl(hParent);
 		AddTooltipToControl(g_hTooltipConfig, g_hChkEnableAsio, L"Enables ASIO audio devices in Rocksmith 2014 via RS_ASIO. Keep checked to use your ASIO interface.");
 		AddTooltipToControl(g_hTooltipConfig, g_hChkWasapiOut, L"Exposes standard Windows WASAPI output devices alongside ASIO. Usually unchecked (0) when routing output through your ASIO interface.");
